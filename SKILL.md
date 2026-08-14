@@ -1,13 +1,13 @@
 ---
-name: youtube-batch-download
-description: "YouTube下载唯一伞形技能：搜索筛选(榜单/选题调研)→批量下载1080P+字幕→中文命名。已吸收xz/youtube-downloader/yt-dlp。含播放列表、音频提取、429/403防封。"
-version: 1.0.0
-author: Hermes Agent
+name: xz
+description: "YouTube下载唯一伞形技能（与 git 仓库 DaBaoAgent/xz 同名）：搜索筛选(榜单/选题调研)→批量下载1080P+字幕→中文命名。已吸收youtube-downloader/yt-dlp。含播放列表、音频提取、429/403防封。"
+version: 2.0.0
+author: 徐黑蛋 / Hermes Agent
 tags: [youtube, download, batch, subtitles, rate-limit]
 platforms: [windows, linux, macos]
 ---
 
-# YouTube Batch Download Skill
+# XZ — YouTube Batch Download Skill
 
 ## Overview
 Download multiple YouTube videos in batch: 1080p video + English subtitles, each in its own subdirectory, filenames renamed to Chinese. Handles YouTube's aggressive rate limiting with serial execution and subtitle-language-code precision.
@@ -18,7 +18,7 @@ Download multiple YouTube videos in batch: 1080p video + English subtitles, each
 - Batch size > 3 videos (rate-limit awareness matters).
 - **Ranking/selection mode**: user asks for a top-N ranked list of YouTube documentaries (search → duration/1080p filter → dedupe against already-downloaded → Chinese-titled doc), no download yet. See "Ranking Mode (搜索筛选出榜单)" below.
 - **榜单下载模式**: user edited the ranking doc (deleted entries) and says "开始下载" — see Phase 5. Runner script: `scripts/batch_download.py`; doc parser: `parse_doc()` in the same script.
-- **检查/继续任务**: user says "检查下载进度" / "继续任务" for a batch dir (e.g. E:\油管\新选题2) — see "进度检查与断点续传" below. Usually the batch is STOPPED (process exited), not paused; restart = resume.
+- **检查/继续任务**: user says "检查下载进度" / "继续任务" for a batch dir (e.g. F:\17 监狱3（已完成）) — see "进度检查与断点续传" below. Usually the batch is STOPPED (process exited), not paused; restart = resume.
 
 ## Prerequisites
 - `yt-dlp` and `ffmpeg` in PATH.
@@ -72,7 +72,7 @@ yt-dlp --js-runtimes node --proxy "$PROXY" --skip-download --no-warnings \
 
 ### Phase 4: 排除已下载 + 生成中文榜单文档
 
-- 已下载目录（如 `E:\油管`）**没有 info.json，无法按视频ID去重**——优先用全局ID库
+- 已下载目录（F 盘根，如 `F:\@成片`、`F:\17 监狱3（已完成）`）**没有 info.json，无法按视频ID去重**——优先用全局ID库
   `$HERMES_HOME/downloaded_videos.json`（本机 `C:\Users\xxx13\AppData\Local\hermes\downloaded_videos.json`，
   127+ 条历史ID，用户要求 2026-08：所有下载过的视频默认排除）自动剔除：
   `cands = [c for c in cands if c["id"] not in json.load(open(DB))]`；
@@ -88,7 +88,7 @@ yt-dlp --js-runtimes node --proxy "$PROXY" --skip-download --no-warnings \
 
 ### Phase 5: 用户改榜后批量下载（榜单txt是唯一事实来源）
 
-用户会把榜单txt复制到目标目录（如 `E:\油管\新选题2`）并**删掉不要的条目**后说"开始下载"。
+用户会把榜单txt复制到目标目录（如 `F:\15 待做爆款（已完成）`）并**删掉不要的条目**后说"开始下载"。
 此时必须**重新解析用户编辑过的txt**，不要复用之前生成的 tasks.json：
 
 - 解析 `【 N】中文标题` + `链接: https://...` 行 → 生成 tasks.json。
@@ -194,10 +194,10 @@ yt-dlp --js-runtimes node --proxy "$PROXY" --skip-download --no-warnings \
 - **进度检查/续传时先清孤儿进程**:kill 后台 bash 会留孤儿 yt-dlp 子进程继续写 .part,
   与新版并行抢文件。重启前 `tasklist | grep -i yt-dlp` 确认无残留。
 
-开工前必须确认：① 新输出目录（用户指定，如 `D:\新选题50-100`，可能已建好为空）；
+开工前必须确认：① 新输出目录（用户指定，如 `F:\新选题50-100`，可能已建好为空）；
 ② 磁盘空间（长片1080p约0.8-1.6GB/片，50片约40-80GB，先 `df -h`）；③ 旧批次脚本里的
-BASE 路径是否仍存在（历史脚本可能指向旧盘符如 `E:\油管\新选题2`，本机可能只有C/D盘——
-不要盲信脚本里的路径，先验证）。
+BASE 路径是否仍存在（历史脚本可能指向旧盘符如 `E:\油管\新选题2`——素材库 2026-08 已迁移 F 盘根，
+先验证再复用，不要盲信脚本里的路径）。
 
 **手动单测时 `-o` 路径陷阱（MSYS/Windows，2026-08 实测）**：bash 里写
 `yt-dlp ... -o "/d/新选题50-100/57-test.%(ext)s"` 时，yt-dlp 收到的输出路径可能是
@@ -744,13 +744,13 @@ Python 里用 `glob`（无此问题）。检查"是否下载完"时也要警惕�
 
 ---
 
-## 🎯 合并来源（2026-08-09 — YouTube下载唯一伞形技能）
+## 🎯 合并来源（2026-08-09 — YouTube下载唯一伞形技能；2026-08-14 更名回 xz 与 git 仓库同步）
 
-本技能为 YouTube 下载**唯一伞形入口**，已吸收三个重叠技能的全部内容：
+本技能为 YouTube 下载**唯一伞形入口**（git 仓库 `DaBaoAgent/xz`，技能目录 = 仓库 junction），已吸收三个重叠技能的全部内容：
 
 | 已吸收 | 关键内容去向 |
 |--------|-------------|
-| `xz`（v1.0.0，大宝） | 全流程工作流：搜索→30-90分钟筛→1080P下载→中文命名→播放量编号→归档整理。新增 `references/douyin-documentary-strategy.md`、`scripts/batch-download.sh`、`scripts/check-resolution.py` |
+| `xz`（v1.0.0，大宝，2026-08-14 重新合并回本名） | 全流程工作流：搜索→30-90分钟筛→1080P下载→中文命名→播放量编号→归档整理。新增 `references/douyin-documentary-strategy.md`、`scripts/batch-download.sh`、`scripts/check-resolution.py` |
 | `media/youtube-downloader`（v1.5.0，大宝） | 两阶段下载（先视频后字幕）、`--cookies-from-browser`、`--remote-components ejs:github`、多语言字幕(en/ja/ko/zh-Hans)、亚洲区题材发现。新增 `references/asian-region-discovery.md`、`references/batch-download-resumable.py`、`references/batch-download.py`、`references/batch-download.sh` |
 | `yt-dlp`（通用封装） | 通用 yt-dlp 用法：播放列表、音频提取(MP3)、av01/h264 选码、cookies 安全。新增 `references/guide.md`、`references/usage.md`、`references/yt-dlp-skill-card.md`、`scripts/download.sh`（通用单视频/播放列表/音频下载封装） |
 

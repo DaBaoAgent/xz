@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""批量下载榜单视频：E:\油管\<目录>\NN-中文名\ ← 1080P视频 + en字幕（串行防429）
+"""批量下载榜单视频：F盘素材库/<目录>/NN-中文名/ ← 1080P视频 + en字幕（串行防429）
 用法:
   1. 先用 parse_doc() 逻辑把用户编辑过的榜单txt解析成 tasks.json
      （[{rank, cn, url, en}, ...]，rank 不连续 = 用户删掉的条目，不下载）
@@ -16,7 +16,7 @@
 import json, os, re, subprocess, time
 
 PROXY = "http://127.0.0.1:15715"   # Windows 走代理：端口查注册表 ProxyServer
-BASE = r"E:\油管\新选题2"          # 目标根目录（用户放榜单txt的目录）
+BASE = r"F:\15 待做爆款（已完成）"   # 目标根目录（用户放榜单txt的目录，素材库已迁F盘）
 OUT = os.path.join(os.path.expanduser("~"), "yt-rank")
 LOG = os.path.join(OUT, "download.log")
 TASKS = os.path.join(OUT, "tasks.json")

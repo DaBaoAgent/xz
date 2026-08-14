@@ -31,7 +31,7 @@ ID 是排除主键（cn 可为空，不阻塞功能）。**下载归档完成后
 ## 写回时机（两个技能都已内置）
 
 - xz 技能 Phase 0（读库排除）+ Phase 6 归档后（写回）
-- youtube-batch-download Phase 4（读库排除）+ 下载归档后（写回）
+- xz Phase 4（读库排除）+ 下载归档后（写回）
 - 写回字段：`db[vid] = {"cn": 中文名, "views": 播放量, "added": 今天, "source": 批次名}`
 
 ## 注意

@@ -70,7 +70,7 @@ yt-dlp --proxy 127.0.0.1:15715 --js-runtimes node --flat-playlist --no-warnings 
 链接: https://www.youtube.com/watch?v=ID
 ```
 - 落桌面 `~/Desktop/<主题>二创选题目录清单-YYYY-MM-DD.txt`，utf-8
-- 用户删掉不要的条目后说"开始下载" → 按 youtube-batch-download Phase 5 解析下载
+- 用户删掉不要的条目后说"开始下载" → 按 xz Phase 5 解析下载
 - 同时存 `picks_final.json`（含 id/播放量/时长/题材/频道/字幕行数），下载时按 ID 直取
 
 ## 中文拟名要点
