@@ -761,3 +761,51 @@ Python 里用 `glob`（无此问题）。检查"是否下载完"时也要警惕�
 **归档整理（原 xz Phase 6）**：平铺文件按 `NN-` 前缀分组归入子目录（1视频+1字幕），字幕只保留一个（优先 `.en.srt`，其次 `.en-orig.srt`）。脚本见 `scripts/batch-download.sh` 与 xz 旧文 Phase 6 逻辑（已并入本技能历史）。
 
 > 原 `xz`/`youtube-downloader`/`yt-dlp` 已删除（absorbed），本技能 description 与 references 已覆盖三者全部能力。
+
+---
+
+## VidBee Integration (multi-platform downloader, 2026-08-15 实测)
+
+VidBee = Electron wrapper around yt-dlp supporting **1000+ sites** (YouTube / TikTok / Douyin / Bilibili / XiaoHongShu / Instagram / Twitter / Facebook / Weibo / Youku / Twitch / SoundCloud … — **1752 extractors** confirmed locally). Repo cloned at `D:\@佳康顺矩阵\@编程AI\repos\VidBee`, CLI built from source (pnpm, desktop app skipped).
+
+### Command
+
+```bash
+# global wrapper: C:\Users\Administrator\bin\vidbee
+vidbee :version
+# underlying: node "D:\@佳康顺矩阵\@编程AI\repos\VidBee\apps\cli\dist\bin\vidbee.mjs" "$@"
+```
+
+### Auto probe vs download
+
+- **Probe mode** (auto-detected when argv contains `-j/--dump-json`, `-J`, `-F`, `--print`, `--get-*`, `--skip-download`, `--list-subs`, `--simulate`, …): spawns yt-dlp **directly**, no queue → **drop-in replacement for every `yt-dlp` command in this skill**
+- **Download mode** (anything else): enqueues into the VidBee TaskQueue; manage via subcommands
+- Every invocation prints **one JSON doc** on stdout (`ok` / `mode` / `ytDlp.stdout`); sensitive args (`--password`, `token=` URLs…) auto-redacted
+
+### Command mapping
+
+Replace the `yt-dlp` prefix with `vidbee` everywhere above — args are forwarded verbatim (ranking search, sub download, HD video, all of it). Batch scripts only need the prefix swap; `--dump-json` parsing, Chinese naming, subtitle cleanup stay untouched.
+
+### Subcommands (queue management)
+
+```bash
+vidbee :status
+vidbee :download list [--status running] [--limit N]
+vidbee :download status <id> | logs <id> | cancel <id> | pause <id> | resume <id> | retry <id>
+vidbee :history list | remove <id...>
+vidbee :upgrade [--force]
+```
+
+### Multi-platform notes
+
+- **China-hosted** (Bilibili/Douyin/XiaoHongShu/Weibo/Youku/AcFun/Huya/Douyu): direct, no proxy
+- **Overseas** (YouTube/Twitter/IG/TikTok/Facebook/Twitch): `--proxy http://127.0.0.1:15715`
+- Login-walled sites (XiaoHongShu/Weibo): may need `--cookies-from-browser` — see App-Bound encryption caveat above
+
+### Pitfalls (local machine, 实测)
+
+- **bot-check is still IP-level** — VidBee wraps yt-dlp, so `player_client=android`, cooldown waiting and all GFW strategies above still apply unchanged
+- **better-sqlite3 failed to compile** locally (node-gyp, no VS toolchain): optional dep, only affects `--vidbee-local` crash recovery, core works
+- **No VidBee Desktop installed**: CLI probes for the Desktop automation descriptor and may try to autostart it → add `--vidbee-no-autostart` for pure probe use, or `--vidbee-local` for queued downloads
+- Always read `ytDlp.stdout` from the JSON envelope, not raw stdout
+
