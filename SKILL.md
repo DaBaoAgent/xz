@@ -6,6 +6,9 @@ author: 徐黑蛋 / Hermes Agent
 tags: [youtube, download, batch, subtitles, rate-limit]
 platforms: [windows, linux, macos]
 ---
+> **🔄 合并说明（2026-08-20）**：已吸收 `bilibili-documentary-downloader`（B站下载：yt-dlp/you-get+cookie 方案，references/cookie-verification.md + premium-content-detection.md）。B站风控 -799/-412 处理并入本技能。
+
+
 
 # XZ — YouTube Batch Download Skill
 
