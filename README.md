@@ -1,3 +1,11 @@
+<!-- README-PROMO:START -->
+<p align="center">
+  <img src="assets/readme/hero.webp" alt="XZ：YouTube 纪录片批量下载" width="100%" />
+  <img src="assets/readme/workflow.webp" alt="XZ 工作流：搜索筛选、时长核验、下载视频、获取字幕、中文归档" width="100%" />
+  <img src="assets/readme/beginner.webp" alt="XZ 新手上手：准备链接、运行脚本、自动归档" width="100%" />
+</p>
+<!-- README-PROMO:END -->
+
 # xz — YouTube 下载伞形技能
 
 > 原 `xz`（v1.0.0）已并入 `youtube-batch-download` 伞形技能（2026-08-09），本仓库为合并后的完整技能内容。
