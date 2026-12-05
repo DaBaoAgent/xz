@@ -1,9 +1,9 @@
 ---
 name: youtube-batch-download
-description: "YouTube下载唯一伞形技能：搜索筛选(榜单/选题调研)→批量下载1080P+字幕→中文命名。已吸收xz/youtube-downloader/yt-dlp。含播放列表、音频提取、429/403防封。"
-version: 1.0.0
+description: "下载唯一伞形技能：YouTube 搜索筛选(榜单/选题调研)→批量下载1080P+字幕→中文命名；另含磁力/BT 通道（aria2 + btdig + TPB 搜磁力、后台静默下载）。已吸收xz/youtube-downloader/yt-dlp。含播放列表、音频提取、429/403防封。"
+version: 1.1.0
 author: Hermes Agent
-tags: [youtube, download, batch, subtitles, rate-limit]
+tags: [youtube, download, batch, subtitles, rate-limit, magnet, bittorrent, aria2]
 platforms: [windows, linux, macos]
 ---
 
@@ -19,10 +19,12 @@ Download multiple YouTube videos in batch: 1080p video + English subtitles, each
 - **Ranking/selection mode**: user asks for a top-N ranked list of YouTube documentaries (search → duration/1080p filter → dedupe against already-downloaded → Chinese-titled doc), no download yet. See "Ranking Mode (搜索筛选出榜单)" below.
 - **榜单下载模式**: user edited the ranking doc (deleted entries) and says "开始下载" — see Phase 5. Runner script: `scripts/batch_download.py`; doc parser: `parse_doc()` in the same script.
 - **检查/继续任务**: user says "检查下载进度" / "继续任务" for a batch dir (e.g. E:\油管\新选题2) — see "进度检查与断点续传" below. Usually the batch is STOPPED (process exited), not paused; restart = resume.
+- **磁力/BT 下载**: 用户给磁力链/.torrent/info hash，或说"磁力搜""BT 下""种子下载"，或 YouTube 上没有只剩种子的片源 — see "磁力/BT 下载（aria2 + btdig + TPB）" below.
 
 ## Prerequisites
 - `yt-dlp` and `ffmpeg` in PATH.
 - Python 3 with stdlib only (subprocess, json, re, os).
+- 磁力/BT 通道另需 `aria2c`（`winget install aria2.aria2`；Linux `apt install -y aria2`）。
 
 ## How to Run
 
@@ -808,6 +810,89 @@ vidbee :upgrade [--force]
 - **better-sqlite3 failed to compile** locally (node-gyp, no VS toolchain): optional dep, only affects `--vidbee-local` crash recovery, core works
 - **No VidBee Desktop installed**: CLI probes for the Desktop automation descriptor and may try to autostart it → add `--vidbee-no-autostart` for pure probe use, or `--vidbee-local` for queued downloads
 - Always read `ytDlp.stdout` from the JSON envelope, not raw stdout
+
+---
+
+## 磁力/BT 下载（aria2 + btdig + TPB，2026-12-05 实测）
+
+YouTube 找不到的片源（老纪录片、下架片、素材包、冷门剧集）走磁力。整套流程是
+**搜（btdig + TPB）→ 挑 → aria2 后台静默下**，一条命令能跑完，也可以拆开用。
+
+### 何时用
+
+- 用户给的是磁力链 / `.torrent` / info hash（`btih`）
+- 用户说「BT 下」「磁力搜一下」「种子下载」或明确要装 aria2
+- YouTube 上没有、只剩种子能下到的片源
+
+### 前置：aria2
+
+```powershell
+winget install --id aria2.aria2 --exact --accept-package-agreements --accept-source-agreements
+```
+```bash
+sudo apt install -y aria2
+```
+
+脚本会自己 `shutil.which` + 扫 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\aria2*\**\aria2c.exe`，
+找不到就打印安装命令并退出（PATH 没刷新也能用）。
+
+### 一条命令：搜 → 挑 → 后台下
+
+```powershell
+python scripts/magnet_download.py search "BBC planet earth 1080p" --source tpb `
+    --limit 10 --pick 2 --dir "E:\磁力\地球脉动"
+```
+
+- 不给 `--pick` 只打候选表，让用户自己挑；给了就直接进后台下载队列。
+- 只要清单：`python scripts/magnet_search.py "关键词" --json picks.json`（含完整磁力链）。
+- 磁链表批量下：`python scripts/magnet_download.py add --input magnets.txt --dir <目录>`。
+- 看进度 / 停：`... status --dir <目录>`、`... stop --dir <目录>`。
+
+### 两个数据源的分工（别混为一谈）
+
+| 源 | 接口 | 有做种数 | 国内直连 | 定位 |
+|----|------|----------|----------|------|
+| TPB | `https://apibay.org/q.php?q=<q>&cat=<cat>` JSON | ✅ seeders/leechers | ✅ | **首选**，`--cat 207` 高清电影、`205` 剧集、`601` 电子书 |
+| btdig | `https://btdig.com/search?q=<q>&p=<page>` HTML | ❌ 只有体积/文件数/发现时间 | ❌ 必须走系统代理 | 冷门老种子，但 429 频繁 |
+| bitsearch | `https://bitsearch.to/search?q=<q>&page=<n>` HTML | ✅ seeders/leechers | ✅ | **替补**，btdig 被限流时 `--source tpb,bitsearch` |
+
+- TPB 无结果会返回 `"No results returned"` + 全 0 info_hash 的占位行，脚本已过滤。
+- btdig 名称里带 `<b>` 高亮标签、磁力链 `&` 是 `&amp;`，解析时必须去标签 + 反转义。
+- 合并去重按 info_hash；同一种子两边都有时保留 TPB 那条（有做种数）。
+
+### ⚠️ btdig 的 429 是常态
+
+搜索接口限流时返回 **HTTP 200 + `<h1>Too Many Requests</h1>`（30 字节）**，不是错误码。
+连打 2-3 次就进冷却，冷却期实测 ≥90 秒。脚本按 35s→50s 退避 + 代理/直连双线路重试，
+仍然可能拿不到结果——**这时不要反复重试，换 TPB 或换关键词**，别把 IP 打进长时间封禁。
+国内直连 btdig 基本 timeout，脚本默认自动读系统代理（`HKCU\...\Internet Settings`），
+线路顺序「代理 → 直连」。btdig 全灭时直接 `--source tpb,bitsearch`（bitsearch 直连可用、不 429）。
+
+### 关键开关
+
+| 开关 | 用途 |
+|------|------|
+| `--metadata-only` | 只取 `.torrent`，几秒验证种子死活，不占盘 |
+| `--select-file 2,3` | 只下 torrent 内指定文件（序号先用 `aria2c -S x.torrent` 看） |
+| `--limit-rate 5M` | 限速 |
+| `--proxy http://127.0.0.1:15715` | aria2 走代理（国外 tracker 握手更顺） |
+| `--check-integrity` | 续传前校验（**默认关闭**，全新任务开会直接 Checksum error 停掉） |
+| `--foreground` | 前台调试，默认后台静默 |
+
+### 后台静默实现
+
+Windows 外层 `python` 用 **`pythonw.exe` 重启自己**（`CREATE_NO_WINDOW|DETACHED_PROCESS`），
+内层再用同样 flags 起 `aria2c`，全程无控制台窗口；Linux 用 `start_new_session`。
+状态落在下载目录的 `_xz/`（`job.json` / `aria2.log` / `launcher.log` / `session.txt`）。
+aria2 的 `[#gid 59% CN:7]` 进度行只打到 stdout，被重定向进 `launcher.log`，`status` 两个日志都读。
+
+### 坑（详见 `references/magnet-btdig-tpb.md`）
+
+- `--check-integrity=true` 会让全新多文件种子报 Checksum error 并终止 → 默认关
+- `--select-file` 仍会建出整包等长**稀疏文件**，目录体积虚高，看 `status` 完成数判断进度
+- PowerShell 里磁力链的 `&` 必须整体加引号，否则被当命令分隔符
+- 只有 `btih` 的裸磁力也能下：脚本统一补 8 个公共 UDP tracker
+- 版权边界：只用于公有领域 / CC / 已授权素材（Blender 开源片、Linux ISO 这类），不做站点白名单判断
 
 
 

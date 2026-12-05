@@ -20,13 +20,17 @@ YouTube 纪录片/视频全流程工作流：
 4. **中文命名** — 中文标题 + 播放量编号
 5. **归档整理** — `NN-` 前缀分组归入子目录（1 视频 + 1 字幕，只保留一个英文字幕）
 
+YouTube 上找不到的片源，走第二条通道：
+
+6. **磁力/BT 下载** — btdig + TPB 聚合搜磁力 → aria2 后台静默下载（Windows 全程无控制台窗口，进度/停止都有命令）
+
 ## 结构
 
 | 路径 | 内容 |
 |------|------|
 | `SKILL.md` | 主技能文档（含合并历史、选片时长铁律、防封策略） |
-| `references/` | 批量下载脚本、断点续传、榜单研究、防 429/403 策略 |
-| `scripts/` | batch_download.py、topic_search.py、youtube_rank.py 等可执行脚本 |
+| `references/` | 批量下载脚本、断点续传、榜单研究、防 429/403 策略、`magnet-btdig-tpb.md` |
+| `scripts/` | batch_download.py、topic_search.py、youtube_rank.py、`magnet_search.py`、`magnet_download.py` |
 | `templates/` | 按播放量重命名模板 |
 
 ## 环境要点
@@ -35,12 +39,20 @@ YouTube 纪录片/视频全流程工作流：
 - 全视频媒体 403 = 出口 IP 封禁 → 换出口国（US→UK 立解）
 - 单视频 403 = CDN 限制
 - ffmpeg/ffprobe 8.1.1 不在 PATH：`C:\Users\xxx13\ffmpeg\ffmpeg-8.1.1-essentials_build\bin\`
+- 磁力通道要装 `aria2`（`winget install aria2.aria2`）；btdig 国内直连不通、必须走系统代理，且 429 限流是常态（冷却 ≥90s）
 
 ## 使用
 
 ```bash
 # 批量下载（示例）
 python scripts/batch_download.py --list urls.txt --proxy http://127.0.0.1:15715
+
+# 磁力：搜 → 挑第 2 条 → 后台静默下
+python scripts/magnet_download.py search "BBC planet earth 1080p" --source tpb --limit 10 --pick 2 --dir "E:\磁力\地球脉动"
+
+# 磁力：从磁链表批量下 / 看进度
+python scripts/magnet_download.py add --input magnets.txt --dir "E:\磁力\越战"
+python scripts/magnet_download.py status --dir "E:\磁力\越战"
 ```
 
 详见 `SKILL.md`。
