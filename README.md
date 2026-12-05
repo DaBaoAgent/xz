@@ -23,14 +23,15 @@ YouTube 纪录片/视频全流程工作流：
 YouTube 上找不到的片源，走第二条通道：
 
 6. **磁力/BT 下载** — btdig + TPB 聚合搜磁力 → aria2 后台静默下载（Windows 全程无控制台窗口，进度/停止都有命令）
+7. **多引擎统一入口** — `dl.py` 按链接自动路由：B 站走 yutto、m3u8/dash 直链与直播走 N_m3u8DL-RE、图集站走 gallery-dl、其余走 yt-dlp（外挂 aria2c + 分片并发）
 
 ## 结构
 
 | 路径 | 内容 |
 |------|------|
 | `SKILL.md` | 主技能文档（含合并历史、选片时长铁律、防封策略） |
-| `references/` | 批量下载脚本、断点续传、榜单研究、防 429/403 策略、`magnet-btdig-tpb.md` |
-| `scripts/` | batch_download.py、topic_search.py、youtube_rank.py、`magnet_search.py`、`magnet_download.py` |
+| `references/` | 批量下载脚本、断点续传、榜单研究、防 429/403 策略、`magnet-btdig-tpb.md`、`multi-engine-download.md` |
+| `scripts/` | batch_download.py、topic_search.py、youtube_rank.py、`dl.py`、`magnet_search.py`、`magnet_download.py`、`stream_download.py`、`bilibili_dl.py`、`gallery_dl.py` |
 | `templates/` | 按播放量重命名模板 |
 
 ## 环境要点
@@ -40,6 +41,8 @@ YouTube 上找不到的片源，走第二条通道：
 - 单视频 403 = CDN 限制
 - ffmpeg/ffprobe 8.1.1 不在 PATH：`C:\Users\xxx13\ffmpeg\ffmpeg-8.1.1-essentials_build\bin\`
 - 磁力通道要装 `aria2`（`winget install aria2.aria2`）；btdig 国内直连不通、必须走系统代理，且 429 限流是常态（冷却 ≥90s）
+- 多引擎通道：`uv tool install yutto`、`winget install nilaoda.N_m3u8DL-RE`、`winget install mikf.gallery-dl`
+- yt-dlp 提速：`--downloader aria2c --downloader-args "aria2c:-x16 -s16 -k1M"` + `--concurrent-fragments 8`，`dl.py` 默认已带
 
 ## 使用
 
@@ -49,6 +52,11 @@ python scripts/batch_download.py --list urls.txt --proxy http://127.0.0.1:15715
 
 # 磁力：搜 → 挑第 2 条 → 后台静默下
 python scripts/magnet_download.py search "BBC planet earth 1080p" --source tpb --limit 10 --pick 2 --dir "E:\磁力\地球脉动"
+
+# 统一入口：按链接自动选引擎（B站 / 直链 / 图集 / YouTube / 磁力）
+python scripts/dl.py "https://www.bilibili.com/video/BV1xx" -d "E:\B站" -q 1080
+python scripts/dl.py "https://x.com/foo/media" -d "E:\图集" --list
+python scripts/dl.py "https://cdn.example.com/master.m3u8" -d "E:\流" --engine re
 
 # 磁力：从磁链表批量下 / 看进度
 python scripts/magnet_download.py add --input magnets.txt --dir "E:\磁力\越战"

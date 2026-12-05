@@ -1,9 +1,9 @@
 ---
 name: youtube-batch-download
-description: "下载唯一伞形技能：YouTube 搜索筛选(榜单/选题调研)→批量下载1080P+字幕→中文命名；另含磁力/BT 通道（aria2 + btdig + TPB 搜磁力、后台静默下载）。已吸收xz/youtube-downloader/yt-dlp。含播放列表、音频提取、429/403防封。"
-version: 1.1.0
+description: "下载唯一伞形技能：YouTube 搜索筛选→批量下载1080P+字幕→中文命名；磁力/BT（aria2+btdig+TPB）；多引擎统一入口 dl.py（B站 yutto、HLS/DASH N_m3u8DL-RE、图集 gallery-dl）。已吸收xz/youtube-downloader/yt-dlp。"
+version: 1.2.0
 author: Hermes Agent
-tags: [youtube, download, batch, subtitles, rate-limit, magnet, bittorrent, aria2]
+tags: [youtube, download, batch, subtitles, rate-limit, magnet, bittorrent, aria2, bilibili, hls, gallery]
 platforms: [windows, linux, macos]
 ---
 
@@ -20,11 +20,13 @@ Download multiple YouTube videos in batch: 1080p video + English subtitles, each
 - **榜单下载模式**: user edited the ranking doc (deleted entries) and says "开始下载" — see Phase 5. Runner script: `scripts/batch_download.py`; doc parser: `parse_doc()` in the same script.
 - **检查/继续任务**: user says "检查下载进度" / "继续任务" for a batch dir (e.g. E:\油管\新选题2) — see "进度检查与断点续传" below. Usually the batch is STOPPED (process exited), not paused; restart = resume.
 - **磁力/BT 下载**: 用户给磁力链/.torrent/info hash，或说"磁力搜""BT 下""种子下载"，或 YouTube 上没有只剩种子的片源 — see "磁力/BT 下载（aria2 + btdig + TPB）" below.
+- **多平台链接**: B 站链接/番剧/裸 BV 号、m3u8/mpd 直链、直播源、图集站（Pixiv/X/微博/Reddit…）— 一律先走 `scripts/dl.py`，见 "多引擎下载（dl.py 统一入口）"。
 
 ## Prerequisites
 - `yt-dlp` and `ffmpeg` in PATH.
 - Python 3 with stdlib only (subprocess, json, re, os).
 - 磁力/BT 通道另需 `aria2c`（`winget install aria2.aria2`；Linux `apt install -y aria2`）。
+- B 站需 `yutto`（`uv tool install yutto`）；流媒体直链需 `N_m3u8DL-RE`（`winget install nilaoda.N_m3u8DL-RE`）；图集需 `gallery-dl`（`winget install mikf.gallery-dl`）。
 
 ## How to Run
 
@@ -896,6 +898,63 @@ aria2 的 `[#gid 59% CN:7]` 进度行只打到 stdout，被重定向进 `launche
 - 版权边界：只用于公有领域 / CC / 已授权素材（Blender 开源片、Linux ISO 这类），不做站点白名单判断
 
 
+
+## 多引擎下载（dl.py 统一入口，2026-12-05 实测）
+
+YouTube 之外的三类链接现在走三个专用引擎，由 `scripts/dl.py` 按域名自动路由，
+全部支持前台看进度 / `--background` 静默后台 / `--status` 查状态。
+
+### 路由表
+
+| 链接特征 | 引擎 | 装法 |
+|---------|------|------|
+| `magnet:?xt=` | aria2（`magnet_download.py`） | `winget install aria2.aria2` |
+| `bilibili.com` / `b23.tv` / 裸 `BV` 号 | yutto（`bilibili_dl.py`） | `uv tool install yutto` |
+| `*.m3u8` / `*.mpd` / `*.ism` | N_m3u8DL-RE（`stream_download.py`） | `winget install nilaoda.N_m3u8DL-RE` |
+| pixiv / x.com / weibo / reddit / tumblr / artstation / danbooru / pinterest / flickr | gallery-dl（`gallery_dl.py`） | `winget install mikf.gallery-dl` |
+| 其余（YouTube 及 yt-dlp 支持的 1700+ 站） | yt-dlp | 已有 |
+
+```powershell
+python scripts/dl.py "<URL>" -d "E:\下载"            # 自动路由
+python scripts/dl.py "<URL>" -d ... --dry-run        # 只看命令
+python scripts/dl.py "<URL>" -d ... --background     # 静默后台
+python scripts/dl.py --status -d "E:\下载"            # 看进度
+python scripts/dl.py "<URL>" --engine re             # 强制引擎
+```
+
+### 什么时候用哪个（判据，别乱试）
+
+- **yt-dlp 抽不出流 / 页面里只有一条 m3u8** → `re`。先 `--probe`（=`--skip-download`）看码率和分片数，
+  确认后 `--threads 16` 开下；加密流给 `--key KID:KEY`，直播给 `--live-limit 00:05:00`。
+- **B 站链接一律走 yutto**，别用 yt-dlp 硬啃：多轨（8K/HDR/杜比）、番剧、课程、字幕只有 yutto 拿得全。
+  1080P+ 以上要登录态（`XZ_BILI_AUTH` 或 `~/.xz/secrets.json`）。画质码 127/126/125/120/116/112/80/64/32，
+  `dl.py -q` 写高度（1080）会自动映射。
+- **图集/图文站一律走 gallery-dl**：`--list` 先预检要下多少张，`--range 1-50` 限量，
+  去重靠 `<目录>/_xz/archive.sqlite3`，重跑不会重复下。
+- **磁力/种子** → 走上面的磁力通道（`magnet_download.py`），`dl.py` 会自动转过去。
+
+### yt-dlp 提速（比换项目收益大，先做这个）
+
+```powershell
+yt-dlp --downloader aria2c --downloader-args "aria2c:-x16 -s16 -k1M --file-allocation=none" `
+  --concurrent-fragments 8 -f "bv*[height<=1080]+ba/b" "<URL>"
+```
+
+`dl.py` 的 ytdlp 分支默认就带这两个参数（aria2c 不存在时自动退回原生下载器）。
+**探测阶段仍然串行**——`--skip-download --print` 绝不开并发，这是防 429 的底线。
+
+### 后台与台账
+
+`--background` 用 `pythonw.exe` 重启自身（无控制台窗口），任务记在 `<目录>/_xz/job.json`，
+日志按引擎分文件（`re.log` / `bilibili.log` / `gallery.log`）。`--status` 打存活状态 + 日志尾 4 行。
+
+### 坑（详见 `references/multi-engine-download.md`）
+
+- N_m3u8DL-RE 0.6 参数改名：`--thread-count`（不是 `-mt`）、`--mux-after-done format=mp4`，没有 `--proxy`（走环境变量）
+- `--auto-select` 会连字幕一起选，只想要某条轨就单独 `-sv/-sa/-ss`
+- gallery-dl 的 archive 只记 URL，文件被手动删掉不会自动补
+- 引擎输出编码不统一（.NET 工具是 GBK），`_dlcommon.run_stream()` 已做逐行兜底解码
+- 三个新引擎都是单任务进程，批量用外层循环或后台排队，别并发打同一站点
 
 # XZ — YouTube 调研下载工作流
 
