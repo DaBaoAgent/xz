@@ -89,8 +89,9 @@ def http_get(url, proxy=None, timeout=30, retries=3, quiet=False):
     primary = proxy or system_proxy()
     routes = [primary, None] if primary else [None]
     last = None
+    retries_left = retries
     for route in routes:
-        for attempt in range(retries):
+        for attempt in range(retries_left):
             try:
                 body = _open(url, route, timeout)
                 if "Too Many Requests" in body[:200]:
@@ -102,11 +103,14 @@ def http_get(url, proxy=None, timeout=30, retries=3, quiet=False):
                     tag = route or "直连"
                     print(f"  ! {url.split('?')[0]} [{tag}] 第 {attempt + 1} 次失败: {e}",
                           file=sys.stderr)
-                if attempt < retries - 1:
-                    # btdig 的 429 是按 IP 的令牌桶，冷却约 40-60s 才恢复；网络类错误短退避即可
-                    is429 = "429" in str(e)
-                    time.sleep((35 + attempt * 15 if is429 else 6 + attempt * 8)
-                               + random.uniform(0, 5))
+                if "429" in str(e):
+                    # btdig 的 429 是按 IP 的令牌桶，冷却以分钟计——重试只会白等，
+                    # 换下一条线路（且只给 1 次机会，别让交互卡在连接超时上）
+                    retries_left = 1
+                    timeout = min(timeout, 12)
+                    break
+                if attempt < retries_left - 1:
+                    time.sleep(4 + attempt * 5 + random.uniform(0, 2))
     raise RuntimeError(f"GET 失败: {url} ({last})")
 
 

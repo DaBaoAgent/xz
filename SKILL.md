@@ -863,8 +863,9 @@ python scripts/magnet_download.py search "BBC planet earth 1080p" --source tpb `
 ### ⚠️ btdig 的 429 是常态
 
 搜索接口限流时返回 **HTTP 200 + `<h1>Too Many Requests</h1>`（30 字节）**，不是错误码。
-连打 2-3 次就进冷却，冷却期实测 ≥90 秒。脚本按 35s→50s 退避 + 代理/直连双线路重试，
-仍然可能拿不到结果——**这时不要反复重试，换 TPB 或换关键词**，别把 IP 打进长时间封禁。
+连打 2-3 次就进冷却，冷却期实测 **≥3 分钟，最长一次 30 分钟还在封**。
+脚本遇 429 立刻换线路/放弃（重试只会白等），**这时不要反复重试，换 TPB 或换关键词**，
+别把 IP 打进长时间封禁。
 国内直连 btdig 基本 timeout，脚本默认自动读系统代理（`HKCU\...\Internet Settings`），
 线路顺序「代理 → 直连」。btdig 全灭时直接 `--source tpb,bitsearch`（bitsearch 直连可用、不 429）。
 
