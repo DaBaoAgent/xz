@@ -1,4 +1,6 @@
 #!/bin/bash
+# 历史归档（已过期）：现行脚本见 scripts/batch-download.sh（--sub-langs "en(-orig)?"、中文名清洗、重名处理）。
+# 仅保留作早期 xz 技能资料。
 # Batch download from a filtered video list with auto-rename to Chinese.
 # Populate the VIDEOS array with "URL|SUBDIR|CN_TITLE" entries, then run.
 # Skips already-downloaded videos. Requires yt-dlp, ffmpeg, node (for JS runtime).

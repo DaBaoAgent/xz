@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+# 历史归档（已过期）：现行脚本见 scripts/batch_download.py / scripts/dl.py；"已失效方案（App-Bound 加密）" 的 --cookies-from-browser chrome 不要再照搬。
+# 仅保留作早期 media/youtube-downloader 技能资料。
 """Resumable batch YouTube downloader with state persistence.
 
 Usage: python batch-download-resumable.py
