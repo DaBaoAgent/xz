@@ -30,13 +30,13 @@ YouTube 上找不到的片源，走第二条通道：
 | 路径 | 内容 |
 |------|------|
 | `SKILL.md` | 主技能文档（含合并历史、选片时长铁律、防封策略） |
-| `references/` | 批量下载脚本、断点续传、榜单研究、防 429/403 策略、`magnet-btdig-tpb.md`、`multi-engine-download.md` |
-| `scripts/` | batch_download.py、topic_search.py、youtube_rank.py、`dl.py`、`magnet_search.py`、`magnet_download.py`、`stream_download.py`、`bilibili_dl.py`、`gallery_dl.py` |
+| `references/` | 调研/策略文档（榜单研究、防 429/403、`magnet-btdig-tpb.md`、`multi-engine-download.md` 等）；`batch-download*.sh/.py` 为早期脚本的历史归档，现行脚本在 `scripts/` |
+| `scripts/` | 下载/调研脚本：`batch_download.py`（`--parse <txt>` 解析榜单后批量下载）、`batch_download_robust.py`、`batch_hd_redownload.py`、`precheck_downloads.py`、`robust_dl.sh`、`batch-download.sh`、`download.sh`、`youtube_rank.py`、`topic_search.py`、`probe-subs.py`、`proxy-speedtest.py`、`check-resolution.py`、`dl.py`、`magnet_search.py`、`magnet_download.py`、`stream_download.py`、`bilibili_dl.py`、`gallery_dl.py`、`douyin_download.py`；公共库 `_dlcommon.py`、`_batchcommon.py` |
 | `templates/` | 按播放量重命名模板 |
 
 ## 环境要点
 
-- 国内需代理：`127.0.0.1:15715`，yt-dlp 加 `--proxy`
+- 国内需代理：默认 `http://127.0.0.1:15715`；统一用 `XZ_PROXY` 指定（`YTDLP_PROXY`/`YT_PROXY` 为兼容别名），不设则读系统代理，脚本自动传给 yt-dlp `--proxy`
 - 全视频媒体 403 = 出口 IP 封禁 → 换出口国（US→UK 立解）
 - 单视频 403 = CDN 限制
 - ffmpeg/ffprobe 8.1.1 不在 PATH：`C:\Users\xxx13\ffmpeg\ffmpeg-8.1.1-essentials_build\bin\`
@@ -47,8 +47,8 @@ YouTube 上找不到的片源，走第二条通道：
 ## 使用
 
 ```bash
-# 批量下载（示例）
-python scripts/batch_download.py --list urls.txt --proxy http://127.0.0.1:15715
+# 批量下载：解析榜单 txt 生成 tasks.json 后串行下载（代理走 XZ_PROXY/系统代理）
+python scripts/batch_download.py --parse urls.txt
 
 # 磁力：搜 → 挑第 2 条 → 后台静默下
 python scripts/magnet_download.py search "BBC planet earth 1080p" --source tpb --limit 10 --pick 2 --dir "E:\磁力\地球脉动"

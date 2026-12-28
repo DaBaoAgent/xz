@@ -17,13 +17,14 @@ Download multiple YouTube videos in batch: 1080p video + English subtitles, each
 - Video filenames need to be translated to Chinese.
 - Batch size > 3 videos (rate-limit awareness matters).
 - **Ranking/selection mode**: user asks for a top-N ranked list of YouTube documentaries (search → duration/1080p filter → dedupe against already-downloaded → Chinese-titled doc), no download yet. See "Ranking Mode (搜索筛选出榜单)" below.
-- **榜单下载模式**: user edited the ranking doc (deleted entries) and says "开始下载" — see Phase 5. Runner script: `scripts/batch_download.py`; doc parser: `parse_doc()` in the same script.
+- **榜单下载模式**: user edited the ranking doc (deleted entries) and says "开始下载" — see Phase 5. Runner script: `scripts/batch_download.py`; doc parser: `--parse <txt>` in the same script.
 - **检查/继续任务**: user says "检查下载进度" / "继续任务" for a batch dir (e.g. E:\油管\新选题2) — see "进度检查与断点续传" below. Usually the batch is STOPPED (process exited), not paused; restart = resume.
 - **磁力/BT 下载**: 用户给磁力链/.torrent/info hash，或说"磁力搜""BT 下""种子下载"，或 YouTube 上没有只剩种子的片源 — see "磁力/BT 下载（aria2 + btdig + TPB）" below.
 - **多平台链接**: B 站链接/番剧/裸 BV 号、m3u8/mpd 直链、直播源、图集站（Pixiv/X/微博/Reddit…）— 一律先走 `scripts/dl.py`，见 "多引擎下载（dl.py 统一入口）"。
 
 ## Prerequisites
-- `yt-dlp` and `ffmpeg` in PATH.
+- `yt-dlp` and `ffmpeg` in PATH（容错：`probe-subs.py`/`batch_download_robust.py` 在 PATH 无 ffmpeg 时回退剪映自带，`FFMPEG_LOCATION` 可手动指定且优先于 PATH）。
+- 代理：统一用 `XZ_PROXY`（`YTDLP_PROXY`/`YT_PROXY` 为兼容别名），不设则读系统代理，兜底 `http://127.0.0.1:15715`。
 - Python 3 with stdlib only (subprocess, json, re, os).
 - 磁力/BT 通道另需 `aria2c`（`winget install aria2.aria2`；Linux `apt install -y aria2`）。
 - B 站需 `yutto`（`uv tool install yutto`）；流媒体直链需 `N_m3u8DL-RE`（`winget install nilaoda.N_m3u8DL-RE`）；图集需 `gallery-dl`（`winget install mikf.gallery-dl`）。
@@ -98,7 +99,7 @@ yt-dlp --js-runtimes node --proxy "$PROXY" --skip-download --no-warnings \
 - 解析 `【 N】中文标题` + `链接: https://...` 行 → 生成 tasks.json。
 - **编号不连续 = 用户删除了那些条目**（如 range 1-50 缺 11 = 用户删了冲绳战役），只下载
   剩下的。解析脚本打印 `deleted ranks: [11]` 是预期行为，不是 bug。
-- 下载脚本参考 `scripts/batch_download.py`：串行下载（防429）、跳过已存在视频（断点续跑）、
+- 下载脚本参考 `scripts/batch_download.py`（`--parse <txt>` 先解析榜单写 tasks.json，缺省直接读 tasks.json）：串行下载（防429）、跳过已存在视频（断点续跑）、
   下载用 `%(id)s` 临时名→完成后重命名中文、日志追加 `~/yt-rank/download.log`。
 - 子目录格式 `NN-中文名/`，与已下载目录风格一致（如 `28-军阀混战：1922-1928中国`）。
 
@@ -109,7 +110,7 @@ yt-dlp --js-runtimes node --proxy "$PROXY" --skip-download --no-warnings \
 推荐理由），等用户审核勾选后才进入下载流程。完整配方见 `references/topic-research-2026.md`。
 **全品类变体（2026-08-07 实测，用户要求"不局限于纪录片"时用）**：10大题材矩阵 + 睡眠/风景启发式
 剔除 + 报告六段结构（概览/赛道分析/清单/Top10/版权矩阵/平台策略），完整配方见
-`references/topic-research-full-category.md`，搜索脚本 `scripts/topic_search.py`。
+`references/topic-research-full-category.md`，搜索脚本 `scripts/topic_search.py`（默认输出 `~/topic_out`）。
 **近N个月变体（"最近3个月的爆款"类需求，2026-08-07 实测）**：flat-playlist 无 upload_date，
 必须批量补抓日期（dates.json 增量+后台）再严格过滤；15题材30查询 + 两级播放量门槛（20万→10万）+
 近N月噪音剔除（live/aftermovie/Hindi Dubbed/非英语剧集）+ 罪案类题材分布偏差说明，
@@ -309,7 +310,7 @@ Phase A 只下视频+音频（不带 `--write-subs`），落地后 Phase B 单�
 ### NEVER use `--sub-langs 'en.*'` — regex is greedy
 `en.*` matches ALL auto-translated subtitle variants (`en-ar`, `en-bg`, `en-zh`, `en-it`, `en-ja`, `en-ko`, etc.). yt-dlp treats each as a separate timedtext API call — YouTube 429s after ~3-4 hits, **inside a single command**, before the video even downloads. 实测批量下载 6/49 视频因此失败。
 
-**首选修复（2026-08 实测最稳）：`--sub-langs "en(-orig)?"`**
+**首选修复（2026-08 实测最稳）：`--sub-langs "en(-orig)?"`**（`scripts/download.sh` 与 `scripts/batch-download.sh` 默认已用）
 这个正则同时匹配手动 `en` 和原始自动字幕 `en-orig`，排除一切翻译变体。比精确代码列表
 `"en,en-US,en-GB"` 更好——很多视频**只有** `en-orig`（自动生成原轨），精确列表会漏掉它导致无字幕。
 ```bash
@@ -448,7 +449,7 @@ en-orig；用显式优先级判断。**
 - 下载命令加 `--no-overwrites`，重试幂等（已下完的视频/字幕不会重下）
 - web_embedded 等 client 会触发 JS challenge，靠 `--js-runtimes node` 解决（deno 也可）
 - 成品脚本：`scripts/robust_dl.sh`（探测→下载→被拦等待重试，最多15轮），
-  用法 `bash robust_dl.sh "URL" "输出目录"`
+  用法 `bash robust_dl.sh "URL" "输出目录" [代理]`（代理优先级：第3参数 → XZ_PROXY → YTDLP_PROXY/YT_PROXY → 本地默认）
 - **增强版批量脚本**：`scripts/batch_download_robust.py`（client轮询+失败拉黑+成功缓存+
   断点续传+15轮抗bot，2026-08 新选题50-100 实战32片全成）——新批次直接用这个，基础版
   `scripts/batch_download.py` 适合简单场景
@@ -733,10 +734,11 @@ Python 里用 `glob`（无此问题）。检查"是否下载完"时也要警惕�
 ### 支持文件
 - `scripts/proxy-speedtest.py` — 代理出口测速（换节点后验证）：ipinfo 验出口 + dl.google 带宽
   + googlevideo 直链按 client 对比（默认 vs android vs web），见上方 googlevideo 节点限速坑
+- `scripts/check-resolution.py` — 批量检查子目录视频清晰度（自动跳过 `.` 开头与 `_xz` 状态目录）。
 - `scripts/probe-subs.py` — 下载前字幕筛查：候选列表 → 逐部检查高清/字幕语言/行数（稀疏判定），
   输出 ✅/❌ + 汇总通过数；通过标准 = HD≥720 + en 字幕 + 行数≥100（30分钟+视频）
-  （2026-08-05 二创选题 19 片实测全过；2026-08-07 增强：自动定位本机 ffmpeg（PATH 无则找剪映
-  自带）传给 --ffmpeg-location，行数统计同时覆盖 .srt/.vtt 并跳过 <500B 空壳轨道）
+  （2026-08-05 二创选题 19 片实测全过；2026-08-07 增强：`FFMPEG_LOCATION` 优先，否则 PATH 无 ffmpeg
+  时找剪映自带，传给 --ffmpeg-location；行数统计同时覆盖 .srt/.vtt 并跳过 <500B 空壳轨道）
 
 ## 转码衔接
 
@@ -755,7 +757,7 @@ Python 里用 `glob`（无此问题）。检查"是否下载完"时也要警惕�
 | 已吸收 | 关键内容去向 |
 |--------|-------------|
 | `xz`（v1.0.0，大宝） | 全流程工作流：搜索→30-90分钟筛→1080P下载→中文命名→播放量编号→归档整理。新增 `references/douyin-documentary-strategy.md`、`scripts/batch-download.sh`、`scripts/check-resolution.py` |
-| `media/youtube-downloader`（v1.5.0，大宝） | 两阶段下载（先视频后字幕）、`--cookies-from-browser`、`--remote-components ejs:github`、多语言字幕(en/ja/ko/zh-Hans)、亚洲区题材发现。新增 `references/asian-region-discovery.md`、`references/batch-download-resumable.py`、`references/batch-download.py`、`references/batch-download.sh` |
+| `media/youtube-downloader`（v1.5.0，大宝） | 两阶段下载（先视频后字幕）、`--cookies-from-browser`、`--remote-components ejs:github`、多语言字幕(en/ja/ko/zh-Hans)、亚洲区题材发现。新增 `references/asian-region-discovery.md`；`references/batch-download-resumable.py`、`references/batch-download.py`、`references/batch-download.sh`（已标历史归档，现行版见 `scripts/`） |
 | `yt-dlp`（通用封装） | 通用 yt-dlp 用法：播放列表、音频提取(MP3)、av01/h264 选码、cookies 安全。新增 `references/guide.md`、`references/usage.md`、`references/yt-dlp-skill-card.md`、`scripts/download.sh`（通用单视频/播放列表/音频下载封装） |
 
 **选片时长铁律（原 xz，用户偏好 2026-08）**：`1800s <= duration <= 5400s`（30-90 分钟）。下限 30min 保证文案素材量；上限 90min 排除超长马拉松/大部头。Phase 1 筛选时就生效。
@@ -924,7 +926,7 @@ python scripts/dl.py "<URL>" --engine re             # 强制引擎
 
 ### 什么时候用哪个（判据，别乱试）
 
-- **yt-dlp 抽不出流 / 页面里只有一条 m3u8** → `re`。先 `--probe`（=`--skip-download`）看码率和分片数，
+- **yt-dlp 抽不出流 / 页面里只有一条 m3u8** → `re`。先 `--probe`（`dl.py` 已支持，re 引擎=`--skip-download`）看码率和分片数，
   确认后 `--threads 16` 开下；加密流给 `--key KID:KEY`，直播给 `--live-limit 00:05:00`。
 - **B 站链接一律走 yutto**，别用 yt-dlp 硬啃：多轨（8K/HDR/杜比）、番剧、课程、字幕只有 yutto 拿得全。
   1080P+ 以上要登录态（`XZ_BILI_AUTH` 或 `~/.xz/secrets.json`）。画质码 127/126/125/120/116/112/80/64/32，
@@ -941,12 +943,12 @@ yt-dlp --downloader aria2c --downloader-args "aria2c:-x16 -s16 -k1M --file-alloc
 ```
 
 `dl.py` 的 ytdlp 分支默认就带这两个参数（aria2c 不存在时自动退回原生下载器）。
-**探测阶段仍然串行**——`--skip-download --print` 绝不开并发，这是防 429 的底线。
+**探测阶段仍然串行**——`--skip-download --print` 绝不开并发，这是防 429 的底线（`youtube_rank.py` Phase 3 同样串行）。
 
 ### 后台与台账
 
 `--background` 用 `pythonw.exe` 重启自身（无控制台窗口），任务记在 `<目录>/_xz/job.json`，
-日志按引擎分文件（`re.log` / `bilibili.log` / `gallery.log`）。`--status` 打存活状态 + 日志尾 4 行。
+日志按引擎分文件（`stream.log` / `bilibili.log` / `gallery.log` / `ytdlp.log` / `aria2.log`，后台拉起过程记 `dl.log`）。`--status` 打存活状态 + 日志尾 4 行。
 
 ### 坑（详见 `references/multi-engine-download.md`）
 

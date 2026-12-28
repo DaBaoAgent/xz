@@ -1,3 +1,5 @@
+# 历史归档（已过期）：现行脚本见 scripts/batch_download.py（--parse <txt>）与 scripts/batch_download_robust.py。
+# 仅保留作早期 media/youtube-downloader 技能资料。
 """Batch YouTube downloader: 1080P check, English subs, Chinese filename renaming.
 
 Usage:
