@@ -21,9 +21,9 @@ MIN_HEIGHT = 720
 def find_ffmpeg(custom=None):
     if custom and os.path.isfile(custom):
         return custom
-    for cand in (shutil.which('ffmpeg'), shutil.which('ffprobe')):
-        if cand:
-            return cand
+    ffmpeg = shutil.which('ffmpeg')
+    if ffmpeg:
+        return ffmpeg
     # 剪映自带 ffmpeg（常见位置）
     jianying = os.path.expanduser(
         r"~\AppData\Local\JianyingPro\Apps")
@@ -37,7 +37,7 @@ def find_ffmpeg(custom=None):
 
 def probe(ffmpeg, path):
     r = subprocess.run([ffmpeg, '-hide_banner', '-i', path],
-                       capture_output=True, text=True, errors='replace')
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
     err = r.stderr
     dur_m = re.search(r'Duration:\s*(\d+):(\d+):(\d+)\.\d+', err)
     dur = f"{int(dur_m.group(1))}h{int(dur_m.group(2))}m" if dur_m else "?"

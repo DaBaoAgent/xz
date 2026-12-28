@@ -123,7 +123,7 @@ def main():
     if args.proxy:
         env["HTTP_PROXY"] = env["HTTPS_PROXY"] = args.proxy
     print("执行: " + " ".join(cmd))
-    rc = C.run_stream(cmd, log)
+    rc = C.run_stream(cmd, log, env=env)
     if rc == 0 and args.probe:
         metas = [p for p in os.listdir(out_dir) if p.endswith(".meta.json")]
         if metas:

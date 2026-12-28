@@ -105,13 +105,22 @@ def _decode(raw):
     return raw.decode("utf-8", "replace")
 
 
-def run_stream(cmd, log_path, quiet=False):
+def redact_cmd(cmd):
+    """日志/打印用：把 --auth 后的凭据替换为 <redacted>。"""
+    out = list(cmd)
+    for i in range(len(out) - 1):
+        if out[i] == "--auth":
+            out[i + 1] = "<redacted>"
+    return out
+
+
+def run_stream(cmd, log_path, quiet=False, env=None):
     """前台执行：进度同时打到控制台和日志。返回退出码。"""
     os.makedirs(os.path.dirname(os.path.abspath(log_path)) or ".", exist_ok=True)
-    env = dict(os.environ)
+    env = dict(os.environ if env is None else env)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     with open(log_path, "a", encoding="utf-8", errors="replace", buffering=1) as log:
-        log.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
+        log.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(redact_cmd(cmd))}\n")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 env=env, bufsize=0)
         for raw in proc.stdout:
