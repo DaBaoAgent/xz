@@ -14,9 +14,13 @@
 
 用法：改 BASE/TASKS，python batch_download51-100.py（后台跑，防终端关闭杀进程）
 """
-import json, os, re, shutil, subprocess, time
+import os, re, shutil, sys, time
 
-PROXY = "http://127.0.0.1:15715"   # Windows 走代理：端口查注册表 ProxyServer
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
+import _batchcommon as B  # noqa: E402
+
+PROXY = C.default_proxy()           # XZ_PROXY → 系统代理 → 本地兜底
 BASE = r"D:\新选题50-100"          # 目标根目录
 OUT = os.path.join(os.path.expanduser("~"), "yt-rank")
 LOG = os.path.join(OUT, "download51-100.log")
@@ -25,37 +29,26 @@ TASKS = os.path.join(OUT, "tasks51-100.json")
 CLIENTS = ["default", "android", "web_embedded", "tv", "mweb", "web_safari", "ios", "android_vr"]
 _last_ok_client = [None]   # 缓存最近成功的 client，优先尝试
 _banned_clients = []       # 本轮已下载失败的 client（临时黑名单）
-VIDEO_EXT = (".mp4", ".mkv", ".webm", ".mov")
-SUB_EXT = (".srt",)
+VIDEO_EXT = B.VIDEO_EXT
+SUB_EXT = B.SUB_EXT
+FMT = "bv*[height>=720][height<=1080]+ba/b[height>=720][height<=1080]"
+
 
 def log(msg):
-    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-    print(line, flush=True)
+    B.log(LOG, msg)
+
 
 def safe_name(s):
-    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', s).strip()
-    return s.rstrip(". ") or "untitled"
+    return B.safe_name(s)
+
 
 def has_video(d):
-    try:
-        return [f for f in os.listdir(d) if f.lower().endswith(VIDEO_EXT)]
-    except FileNotFoundError:
-        return []
+    return B.has_video(d)
+
 
 def find_ffmpeg():
-    """PATH 无 ffmpeg 时找本机剪映自带 (2026-08-09: 缺 --ffmpeg-location 会 merge 静默失败
-    → yt-dlp 返回非0 → 脚本误判下载失败并拉黑 client, 15轮全空转伪装成 bot 墙)"""
-    if shutil.which("ffmpeg"):
-        return None
-    base = os.path.expandvars(r"%LOCALAPPDATA%\JianyingPro\Apps")
-    if os.path.isdir(base):
-        for ver in sorted(os.listdir(base), reverse=True):
-            cand = os.path.join(base, ver, "ffmpeg.exe")
-            if os.path.exists(cand):
-                return cand
-    return None
+    return B.find_ffmpeg()
+
 
 def max_height(url):
     """--list-formats 拿最高分辨率。返回 int 或 None(解析失败)。
@@ -65,7 +58,7 @@ def max_height(url):
     cmd = ["yt-dlp", "--js-runtimes", "node", "--proxy", PROXY,
            "--list-formats", url]
     try:
-        r = run(cmd, timeout=120)
+        r = B.run(cmd, timeout=120)
     except Exception:
         return None
     if r.returncode != 0:
@@ -74,8 +67,6 @@ def max_height(url):
     heights = [int(h) for w, h in re.findall(r"\b(\d{3,4})x(\d{3,4})\b", r.stdout)]
     return max(heights) if heights else None
 
-def run(cmd, timeout=None):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 def probe(url):
     """探测可用 client：验证 1080p 格式真实可取（防 SABR/DRM/地区限制假成功）"""
@@ -84,43 +75,31 @@ def probe(url):
         order = CLIENTS
     if _last_ok_client[0] and _last_ok_client[0] in order:
         order = [_last_ok_client[0]] + [c for c in order if c != _last_ok_client[0]]
-    for c in order:
-        cmd = ["yt-dlp", "--js-runtimes", "node", "--proxy", PROXY,
-               "--extractor-args", f"youtube:player_client={c}",
-               "-f", "bv*[height>=720][height<=1080]+ba/b[height>=720][height<=1080]",
-               "--skip-download", "--print", "%(format_id)s", url]
-        r = run(cmd, timeout=180)
-        out = (r.stdout + r.stderr)
-        if ("Sign in to confirm" in out or "Video unavailable" in out
-                or "Requested format is not available" in out
-                or "drm protected" in out.lower()
-                or "not made this video available" in out
-                or "has been skipped as they are missing a URL" in out
-                or "has been skipped as they are DRM protected" in out):
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            return c
-    return None
+    return B.probe_client(url, PROXY, order, FMT, timeout=180)
+
 
 def download_one(url, tmpdir, client):
-    """下载到临时目录(按id命名)，返回下载的文件路径列表"""
+    """下载到临时目录(按id命名)，返回下载的文件路径列表；未产出视频视为失败"""
     cmd = ["yt-dlp", "--js-runtimes", "node", "--proxy", PROXY,
            "--extractor-args", f"youtube:player_client={client}",
-           "-f", "bv*[height>=720][height<=1080]+ba/b[height>=720][height<=1080]"]
+           "-f", FMT]
     ffmpeg = find_ffmpeg()
     if ffmpeg:
         cmd += ["--ffmpeg-location", ffmpeg]
     cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "en(-orig)?",
             "--convert-subs", "srt", "--embed-metadata", "--no-warnings", "--no-overwrites",
             "-o", os.path.join(tmpdir, "%(id)s.%(ext)s"), url]
-    r = run(cmd, timeout=7200)
+    r = B.run(cmd, timeout=7200)
     if r.returncode != 0:
         return None
     files = [f for f in os.listdir(tmpdir) if not f.endswith(".part")]
+    if not any(f.lower().endswith(VIDEO_EXT) for f in files):
+        return None
     return files
 
+
 def main():
-    tasks = json.load(open(TASKS, encoding="utf-8"))
+    tasks = B.load_tasks(TASKS)
     os.makedirs(BASE, exist_ok=True)
     log(f"===== 开始批量下载: {len(tasks)} 个视频 → {BASE} =====")
     done, skipped, failed = 0, 0, 0
@@ -173,9 +152,9 @@ def main():
             break
 
         if not ok:
-            log(f"[{rank:02d}] FAIL: 15轮后仍未成功: {cn}")
+            log(f"[{rank:02d}] FAIL: 15轮后仍未成功: {cn} (保留 .part 断点)")
             failed += 1
-            shutil.rmtree(d, ignore_errors=True)   # 用户偏好: 无法下载的子目录直接删除
+            B.cleanup_failed_dir(d, tmpdir)   # 保留 .part 断点，只删空目录
             continue
 
         # 重命名: id.xxx -> NN-中文名.xxx ; id.srt -> NN-中文名.srt
@@ -196,6 +175,7 @@ def main():
         log(f"[{rank:02d}] DONE: {cn}")
 
     log(f"===== 完成: 成功{done} 跳过{skipped} 失败{failed} / 共{len(tasks)} =====")
+
 
 if __name__ == "__main__":
     main()

@@ -13,10 +13,15 @@
 """
 import argparse
 import json
+import os
 import re
 import subprocess
+import sys
 import time
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
 
 CHROME_URL = "https://dl.google.com/chrome/install/standalonesetup64.exe"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -65,7 +70,7 @@ def get_googlevideo_url(proxy, video_url, client=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--proxy", default="http://127.0.0.1:15715", help="代理地址")
+    ap.add_argument("--proxy", default=C.default_proxy(), help="代理地址")
     ap.add_argument("--video-url", help="YouTube 视频 URL，提供则测真实 googlevideo 直链")
     args = ap.parse_args()
 
@@ -88,7 +93,7 @@ def main():
         for client in [None, "android", "web"]:
             url = get_googlevideo_url(args.proxy, args.video_url, client)
             if url:
-                host = re.sub(r"^https?://([^/]+).*", r"\\1", url)
+                host = re.sub(r"^https?://([^/]+).*", r"\1", url)
                 label = f"googlevideo [{client or 'default'}] {host}"
                 speed(op, url, label, dl_limit=10)
             else:
