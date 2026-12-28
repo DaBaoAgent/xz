@@ -22,6 +22,11 @@ def wan(v):
     s = f"{v / 10000:.1f}".rstrip("0").rstrip(".")
     return f"{s}万"
 
+def safe_name(s):
+    """去掉 Windows 文件名非法字符，空标题兜底"""
+    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', s).strip()
+    return s.rstrip(". ") or "untitled"
+
 def main():
     files = (glob.glob(os.path.join(BASE, "*.mp4")) +
              glob.glob(os.path.join(BASE, "*.mkv")) +
@@ -36,15 +41,19 @@ def main():
         if vid not in VIDEOS:
             print("SKIP(no mapping):", name); continue
         rank, views, title = VIDEOS[vid]
-        new = f"{rank:02d}-{title}-{wan(views)}播放.{ext}"
+        new = f"{rank:02d}-{safe_name(title)}-{wan(views)}播放.{ext}"
+        dst = os.path.join(BASE, new)
         if new != name:
-            os.rename(f, os.path.join(BASE, new))
+            if os.path.exists(dst):
+                print("SKIP(conflict):", new); continue
+            os.rename(f, dst)
         rows.append((rank, views, new))
     rows.sort()
     lines = ["视频下载清单", "=" * 60, ""]
     for rank, views, new in rows:
         lines.append(f"{rank:2d}. [{views:>9,} views] {new}")
-    open(os.path.join(BASE, OUT_DOC), "w", encoding="utf-8").write("\n".join(lines))
+    with open(os.path.join(BASE, OUT_DOC), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
     print("\n".join(lines))
 
 if __name__ == "__main__":

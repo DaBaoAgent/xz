@@ -14,7 +14,7 @@ if [ ! -f "$YT_DLP" ]; then
     if command -v yt-dlp &> /dev/null; then
         YT_DLP="yt-dlp"
     else
-        echo "Error: yt-dlp is not installed. Run 'scripts/setup' first."
+        echo "Error: yt-dlp is not installed. Install it (pip install yt-dlp) or put it in .venv/bin."
         exit 1
     fi
 fi
@@ -36,9 +36,9 @@ fi
 # For flexibility, we just prepend some useful defaults for metadata.
 # We DO NOT enforce format here because the user might want -F or specific audio.
 
-# Defaults for metadata embedding
-DEFAULTS="--embed-metadata --embed-thumbnail --embed-subs --sub-langs all --merge-output-format mp4"
+# Defaults for metadata embedding（字幕只取 en(-orig)?，避开翻译变体防 429）
+DEFAULTS=(--embed-metadata --embed-thumbnail --embed-subs --sub-langs "en(-orig)?" --merge-output-format mp4)
 
 # If the user supplied format flags, don't force merge format blindly if it conflicts (though yt-dlp handles it well)
 # We just run it. The user has full CLI power.
-"$YT_DLP" $DEFAULTS "$@"
+"$YT_DLP" "${DEFAULTS[@]}" "$@"

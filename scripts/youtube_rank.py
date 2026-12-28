@@ -8,7 +8,7 @@
 流程:
     Phase 1  多关键词 ytsearch30 合并去重
     Phase 2  筛 duration >= 1800s (30分钟)
-    Phase 3  播放量前 TOP_CHECK 个并行探测 1080p 可用性
+    Phase 3  播放量前 TOP_CHECK 个串行探测 1080p 可用性（串行防 429）
     Phase 4  输出 topN.json —— 由 LLM 对照已下载目录人工排除后生成中文榜单 txt
 
 产物(~/yt-rank/):
@@ -26,9 +26,11 @@ import os
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
-PROXY = os.environ.get("YT_PROXY", "http://127.0.0.1:15715")  # 按本机代理改
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
+
+PROXY = C.default_proxy()  # XZ_PROXY → 系统代理 → 本地兜底
 OUT = os.path.join(os.path.expanduser("~"), "yt-rank")
 MIN_DUR = 1800       # 30分钟
 TOP_CHECK = 80       # 探测1080p的播放量前N个(留余量)
@@ -112,16 +114,14 @@ def main():
     with open(os.path.join(OUT, "candidates.json"), "w", encoding="utf-8") as f:
         json.dump(cands, f, ensure_ascii=False, indent=1)
 
-    # Phase 3: 并行探测1080p
+    # Phase 3: 串行探测1080p（--skip-download --print 绝不开并发，防 429）
     top = cands[:TOP_CHECK]
     results = []
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        futs = {ex.submit(check_height, v): v for v in top}
-        for i, fut in enumerate(as_completed(futs), 1):
-            v, h, err = fut.result()
-            results.append((v, h, err))
-            if i % 10 == 0:
-                print(f"  ...{i}/{len(top)}", flush=True)
+    for i, v in enumerate(top, 1):
+        results.append(check_height(v))
+        if i % 10 == 0:
+            print(f"  ...{i}/{len(top)}", flush=True)
+        time.sleep(1)
 
     ok = [(v, h) for v, h, _ in results if h >= 1080]
     ok.sort(key=lambda r: -(r[0]["view_count"] or 0))
@@ -135,7 +135,8 @@ def main():
         json.dump(final, f, ensure_ascii=False, indent=1)
     print(f"\nTop {len(final)} saved -> {OUT}/topN.json (人工排除已下载后再生成榜单)", flush=True)
     for i, v in enumerate(final, 1):
-        print(f"{i:>2} {v['view_count']:>10,} {v['duration']//60:>4}m {v['title'][:60]}")
+        views = v.get("view_count") or 0
+        print(f"{i:>2} {views:>10,} {(v.get('duration') or 0)//60:>4}m {v.get('title', '')[:60]}")
 
 
 if __name__ == "__main__":

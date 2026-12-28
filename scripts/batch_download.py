@@ -5,6 +5,7 @@ r"""批量下载榜单视频：E:\油管\<目录>\NN-中文名\ ← 1080P视频 
   1. 先用 parse_doc() 逻辑把用户编辑过的榜单txt解析成 tasks.json
      （[{rank, cn, url, en}, ...]，rank 不连续 = 用户删掉的条目，不下载）
   2. python batch_download.py
+     python batch_download.py --parse <榜单.txt>   # 直接解析并写 tasks.json 后下载
 特性:
   - 串行下载（YouTube 并行必 429）
   - 已存在视频自动跳过 → 可断点续跑
@@ -13,68 +14,82 @@ r"""批量下载榜单视频：E:\油管\<目录>\NN-中文名\ ← 1080P视频 
   - 下载用 %(id)s 临时名，完成后重命名中文；多 en 字幕变体只保留 sorted 第一个
   - 日志追加 ~/yt-rank/download.log
 """
-import json, os, re, subprocess, time
+import argparse, json, os, re, sys, time
 
-PROXY = "http://127.0.0.1:15715"   # Windows 走代理：端口查注册表 ProxyServer
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
+import _batchcommon as B  # noqa: E402
+
+PROXY = C.default_proxy()           # XZ_PROXY → 系统代理 → 本地兜底
 BASE = r"E:\油管\新选题2"          # 目标根目录（用户放榜单txt的目录）
 OUT = os.path.join(os.path.expanduser("~"), "yt-rank")
 LOG = os.path.join(OUT, "download.log")
 TASKS = os.path.join(OUT, "tasks.json")
 
-VIDEO_EXT = (".mp4", ".mkv", ".webm", ".mov")
-SUB_EXT = (".srt",)
+VIDEO_EXT = B.VIDEO_EXT
+SUB_EXT = B.SUB_EXT
+
 
 def log(msg):
-    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-    print(line, flush=True)
+    B.log(LOG, msg)
+
 
 def safe_name(s):
-    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', s).strip()
-    return s.rstrip(". ") or "untitled"
+    return B.safe_name(s)
+
 
 def has_video(d):
-    try:
-        return [f for f in os.listdir(d) if f.lower().endswith(VIDEO_EXT)]
-    except FileNotFoundError:
-        return []
+    return B.has_video(d)
+
 
 def has_sub(d):
-    try:
-        return [f for f in os.listdir(d) if f.lower().endswith(SUB_EXT)]
-    except FileNotFoundError:
-        return []
+    return B.has_sub(d)
+
 
 def run(cmd, timeout=None):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return B.run(cmd, timeout=timeout)
+
 
 def parse_doc(txt_path):
     """解析用户编辑过的榜单txt → tasks。rank 不连续=用户删除，跳过即可。"""
     tasks, cur = [], None
-    for ln in open(txt_path, encoding="utf-8"):
-        m = re.match(r"【\s*(\d+)】(.+)", ln)
-        if m:
-            cur = {"rank": int(m.group(1)), "cn": m.group(2).strip(), "url": None, "en": None}
-            tasks.append(cur)
-            continue
-        m = re.match(r"\s*英文原名:\s*(.+)", ln)
-        if m and cur:
-            cur["en"] = m.group(1).strip()
-            continue
-        m = re.match(r"\s*链接:\s*(.+)", ln)
-        if m and cur:
-            cur["url"] = m.group(1).strip()
+    with open(txt_path, encoding="utf-8") as f:
+        for ln in f:
+            m = re.match(r"【\s*(\d+)】(.+)", ln)
+            if m:
+                cur = {"rank": int(m.group(1)), "cn": m.group(2).strip(), "url": None, "en": None}
+                tasks.append(cur)
+                continue
+            m = re.match(r"\s*英文原名:\s*(.+)", ln)
+            if m and cur:
+                cur["en"] = m.group(1).strip()
+                continue
+            m = re.match(r"\s*链接:\s*(.+)", ln)
+            if m and cur:
+                cur["url"] = m.group(1).strip()
+    if not tasks:
+        raise SystemExit(f"未在 {txt_path} 中解析到任何条目")
     ranks = sorted(t["rank"] for t in tasks)
     missing = [r for r in range(ranks[0], ranks[-1] + 1) if r not in ranks]
     if missing:
         log(f"deleted ranks (用户删除，不下载): {missing}")
     bad = [t for t in tasks if not t["url"]]
-    assert not bad, f"missing url: {bad}"
+    if bad:
+        raise SystemExit(f"missing url: {bad}")
     return tasks
 
+
 def main():
-    tasks = json.load(open(TASKS, encoding="utf-8"))
+    ap = argparse.ArgumentParser(description="批量下载榜单视频")
+    ap.add_argument("--parse", metavar="TXT", help="解析榜单 txt 并写入 tasks.json 后再下载")
+    args = ap.parse_args()
+    if args.parse:
+        tasks = parse_doc(args.parse)
+        with open(TASKS, "w", encoding="utf-8") as f:
+            json.dump(tasks, f, ensure_ascii=False, indent=1)
+        log(f"已解析 {len(tasks)} 条 -> {TASKS}")
+    else:
+        tasks = B.load_tasks(TASKS)
     log(f"===== 开始批量下载: {len(tasks)} 个视频 → {BASE} =====")
     done = skipped = failed = 0
     for t in tasks:
@@ -142,6 +157,7 @@ def main():
         log(f"[{rank:02d}] DONE 完成: {cn} | 视频:{renamed_video} 字幕:{subs}")
         done += 1
     log(f"===== 全部结束: 完成={done} 跳过={skipped} 失败={failed} =====")
+
 
 if __name__ == "__main__":
     main()

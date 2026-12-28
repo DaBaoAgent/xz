@@ -1,8 +1,8 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """全品类二创选题调研 - Phase 1: 主题矩阵搜索（flat-playlist 直接带 view_count）
 
-用法: python topic_search.py [输出目录]
+用法: python topic_search.py [输出目录]   （默认 ~/topic_out，不写进仓库）
 产出: <输出目录>/raw.json  (每行一条: id/views/duration/channel/title/topic)
        <输出目录>/search.log
 2026-08-07 实测: yt-dlp 2026.07.04 flat-playlist 直接返回 view_count/duration/channel;
@@ -10,9 +10,8 @@ upload_date 不返回(None)。20 查询约 4 分钟，后台跑 + notify_on_comp
 """
 import subprocess, json, time, os, sys
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "topic_out")
-PROXY = os.environ.get("YT_PROXY", "127.0.0.1:15715")
-os.makedirs(OUT, exist_ok=True)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
 
 QUERIES = {
     "历史战争": ["war documentary full", "history documentary full"],
@@ -27,41 +26,51 @@ QUERIES = {
     "太空宇宙": ["space documentary 2026", "universe documentary"],
 }
 
-LOG = os.path.join(OUT, "search.log")
 
-def log(msg):
+def log(log_path, msg):
     line = f"[{time.strftime('%H:%M:%S')}] {msg}"
     print(line, flush=True)
-    with open(LOG, "a", encoding="utf-8") as f:
+    with open(log_path, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
-raw = []
-for topic, qs in QUERIES.items():
-    for q in qs:
-        log(f"搜索 [{topic}] {q}")
-        cmd = ["yt-dlp", "--proxy", PROXY, "--js-runtimes", "node",
-               "--flat-playlist", "--no-warnings",
-               "--print", "%(id)s\t%(view_count)s\t%(duration)s\t%(channel)s\t%(title)s",
-               f"ytsearch30:{q}"]
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180,
-                               creationflags=0x08000000)  # CREATE_NO_WINDOW (Windows)
-            for line in r.stdout.splitlines():
-                parts = line.split("\t")
-                if len(parts) >= 5 and parts[0]:
-                    raw.append({
-                        "id": parts[0],
-                        "views": int(parts[1]) if parts[1] not in ("", "NA") else 0,
-                        "duration": int(parts[2]) if parts[2] not in ("", "NA") else 0,
-                        "channel": parts[3],
-                        "title": parts[4],
-                        "topic": topic,
-                    })
-            log(f"  -> {len(r.stdout.splitlines())} 条")
-        except Exception as e:
-            log(f"  ERROR: {e}")
-        time.sleep(2)
 
-with open(os.path.join(OUT, "raw.json"), "w", encoding="utf-8") as f:
-    json.dump(raw, f, ensure_ascii=False, indent=1)
-log(f"===== 搜索完成: {len(raw)} 条 -> {OUT}/raw.json =====")
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+        os.path.expanduser("~"), "topic_out")
+    os.makedirs(out, exist_ok=True)
+    log_path = os.path.join(out, "search.log")
+    proxy = C.default_proxy()
+    kwargs = {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
+    raw = []
+    for topic, qs in QUERIES.items():
+        for q in qs:
+            log(log_path, f"搜索 [{topic}] {q}")
+            cmd = ["yt-dlp", "--proxy", proxy, "--js-runtimes", "node",
+                   "--flat-playlist", "--no-warnings",
+                   "--print", "%(id)s\t%(view_count)s\t%(duration)s\t%(channel)s\t%(title)s",
+                   f"ytsearch30:{q}"]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=180, **kwargs)
+                for line in r.stdout.splitlines():
+                    parts = line.split("\t")
+                    if len(parts) >= 5 and parts[0]:
+                        raw.append({
+                            "id": parts[0],
+                            "views": int(parts[1]) if parts[1] not in ("", "NA") else 0,
+                            "duration": int(parts[2]) if parts[2] not in ("", "NA") else 0,
+                            "channel": parts[3],
+                            "title": parts[4],
+                            "topic": topic,
+                        })
+                log(log_path, f"  -> {len(r.stdout.splitlines())} 条")
+            except Exception as e:
+                log(log_path, f"  ERROR: {e}")
+            time.sleep(2)
+
+    with open(os.path.join(out, "raw.json"), "w", encoding="utf-8") as f:
+        json.dump(raw, f, ensure_ascii=False, indent=1)
+    log(log_path, f"===== 搜索完成: {len(raw)} 条 -> {out}/raw.json =====")
+
+
+if __name__ == "__main__":
+    main()

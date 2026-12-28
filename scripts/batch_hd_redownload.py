@@ -6,54 +6,40 @@
 与 batch_download_robust.py 的区别: 这里格式串带 height>=720 下限(拒绝低清),
 probe 也用同一条格式串验证(360p-only 视频会报 Requested format is not available
 而被正确跳过,不会假成功)。"""
-import json, os, re, subprocess, time
+import os, sys, time
 
-PROXY = "http://127.0.0.1:15715"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
+import _batchcommon as B  # noqa: E402
+
+PROXY = C.default_proxy()           # XZ_PROXY → 系统代理 → 本地兜底
 BASE = r"D:\新选题4"                      # 改: 目标输出目录
 OUT = os.path.join(os.path.expanduser("~"), "yt-rank")
 LOG = os.path.join(OUT, "download_hd.log")
 TASKS = os.path.join(OUT, "tasks.json")   # 改: 任务列表(rank/cn/url)
 
 CLIENTS = ["default", "web_embedded", "tv", "mweb", "web_safari", "ios", "android"]
-VIDEO_EXT = (".mp4", ".mkv", ".webm", ".mov")
-SUB_EXT = (".srt",)
+VIDEO_EXT = B.VIDEO_EXT
+SUB_EXT = B.SUB_EXT
 FMT_HD = "bv*[height>=720][height<=1080]+ba/b[height>=720][height<=1080]"
 
+
 def log(msg):
-    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-    print(line, flush=True)
+    B.log(LOG, msg)
+
 
 def safe_name(s):
-    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '', s).strip()
-    return s.rstrip(". ") or "untitled"
+    return B.safe_name(s)
+
 
 def has_video(d):
-    try:
-        return [f for f in os.listdir(d) if f.lower().endswith(VIDEO_EXT)]
-    except FileNotFoundError:
-        return []
+    return B.has_video(d)
 
-def run(cmd, timeout=None):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 def probe_hd(url):
     """探测哪个 client 有 720p+ 格式(带高度下限,拒绝360p假成功)"""
-    for c in CLIENTS:
-        cmd = ["yt-dlp", "--js-runtimes", "node", "--proxy", PROXY,
-               "--extractor-args", f"youtube:player_client={c}",
-               "-f", FMT_HD, "--skip-download", "--print", "%(format_id)s", url]
-        r = run(cmd, timeout=90)
-        out = (r.stdout + r.stderr)
-        if ("Sign in to confirm" in out or "Video unavailable" in out
-                or "Requested format is not available" in out
-                or "drm protected" in out.lower()
-                or "not made this video available" in out):
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            return c
-    return None
+    return B.probe_client(url, PROXY, CLIENTS, FMT_HD, timeout=90)
+
 
 def download_one(url, tmpdir, client):
     # 注意: timeout 必须足够大(7200s), 慢速出口下1080p长片40-60分钟是常态,
@@ -64,13 +50,17 @@ def download_one(url, tmpdir, client):
            "--write-subs", "--write-auto-subs", "--sub-langs", "en(-orig)?",
            "--convert-subs", "srt", "--embed-metadata", "--no-warnings", "--no-overwrites",
            "-o", os.path.join(tmpdir, "%(id)s.%(ext)s"), url]
-    r = run(cmd, timeout=7200)
+    r = B.run(cmd, timeout=7200)
     if r.returncode != 0:
         return None
-    return [f for f in os.listdir(tmpdir) if not f.endswith(".part")]
+    files = [f for f in os.listdir(tmpdir) if not f.endswith(".part")]
+    if not any(f.lower().endswith(VIDEO_EXT) for f in files):
+        return None
+    return files
+
 
 def main():
-    tasks = json.load(open(TASKS, encoding="utf-8"))
+    tasks = B.load_tasks(TASKS)
     os.makedirs(BASE, exist_ok=True)
     log(f"===== 高清重下开始: {len(tasks)} 个 → {BASE} (强制>=720p) =====")
     done = skipped = lowres = 0
@@ -103,7 +93,7 @@ def main():
             log(f"[{rank:02d}] round{round_i}: client={client} 高清下载成功 {files}")
             break
         if not ok:
-            log(f"[{rank:02d}] FAIL: 无高清源: {cn}")
+            log(f"[{rank:02d}] FAIL: 无高清源: {cn} (保留 .part 断点)")
             lowres += 1
             continue
         for f in sorted(os.listdir(tmpdir)):
@@ -120,6 +110,7 @@ def main():
         log(f"[{rank:02d}] DONE: {cn}")
 
     log(f"===== 完成: 高清{done} 跳过{skipped} 无高清源{lowres} / 共{len(tasks)} =====")
+
 
 if __name__ == "__main__":
     main()

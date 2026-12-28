@@ -64,6 +64,8 @@ def main():
         dp = os.path.join(args.root, d)
         if not os.path.isdir(dp):
             continue
+        if d.startswith('.') or d == '_xz':   # 跳过隐藏目录与 _xz 状态目录
+            continue
         vids = [f for f in os.listdir(dp)
                 if os.path.splitext(f)[1].lower() in VIDEO_EXTS]
         if not vids:
