@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import sys
+from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _dlcommon as C  # noqa: E402
@@ -32,6 +33,36 @@ GALLERY_HOSTS = (
     "pinterest.", "flickr.com", "deviantart.com", "imgur.com", "mastodon",
 )
 RE_EXTS = (".m3u8", ".mpd", ".ism")
+BILI_BARE = re.compile(r"^(bv[0-9a-z]+|av\d+|ep\d+)$")
+LOG_NAMES = {
+    "bilibili": "bilibili.log",
+    "re": "stream.log",
+    "gallery": "gallery.log",
+    "ytdlp": "ytdlp.log",
+    "magnet": "aria2.log",
+}
+
+
+def _hostname(u):
+    if "://" not in u:
+        u = "http://" + u
+    try:
+        return (urlparse(u).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _is_gallery_host(host):
+    for h in GALLERY_HOSTS:
+        if h.endswith("."):
+            if host.startswith(h):
+                return True
+        elif "." not in h:  # mastodon 这类实例域名关键词
+            if h in host:
+                return True
+        elif host == h or host.endswith("." + h):
+            return True
+    return False
 
 
 def route(url, engine=None):
@@ -40,12 +71,16 @@ def route(url, engine=None):
         return engine
     if u.startswith("magnet:"):
         return "magnet"
-    if "bilibili.com" in u or "b23.tv" in u:
+    if BILI_BARE.match(u):
         return "bilibili"
     path = u.split("?")[0]
     if path.endswith(RE_EXTS):
         return "re"
-    if any(h in u for h in GALLERY_HOSTS):
+    host = _hostname(u)
+    if host == "bilibili.com" or host.endswith(".bilibili.com") \
+            or host == "b23.tv" or host.endswith(".b23.tv"):
+        return "bilibili"
+    if _is_gallery_host(host):
         return "gallery"
     return "ytdlp"
 
@@ -93,6 +128,8 @@ def build(engine, url, args, out_dir):
             cmd += ["--proxy", args.proxy]
         if args.live_limit:
             cmd += ["--live-limit", args.live_limit]
+        if args.probe:
+            cmd.append("--probe")
         return cmd
 
     if engine == "gallery":
@@ -159,7 +196,8 @@ def main():
     ap.add_argument("--subs", action="store_true", help="yt-dlp 同时下英文字幕")
     ap.add_argument("--audio-only", action="store_true", help="B 站只下音频")
     ap.add_argument("--live-limit", default=None, help="直播录制时长 HH:MM:SS")
-    ap.add_argument("--proxy", default=os.environ.get("XZ_PROXY"), help="HTTP 代理")
+    ap.add_argument("--proxy", default=C.default_proxy(), help="HTTP 代理")
+    ap.add_argument("--probe", action="store_true", help="re 引擎：只解析不下载")
     ap.add_argument("--background", action="store_true", help="后台静默运行")
     ap.add_argument("--dry-run", action="store_true", help="只打印路由与命令")
     ap.add_argument("--status", action="store_true", help="查看 --dir 下任务状态")
@@ -173,31 +211,42 @@ def main():
         return 2
 
     out_dir = out_dir_of(args)
-    rc = 0
+    plans = []
     for url in args.url:
         engine = route(url, args.engine)
         cmd = build(engine, url, args, out_dir)
+        plans.append((url, engine, cmd))
         print(f"[{engine}] {url[:100]}")
-        if args.dry_run:
+        if args.dry_run or args.background:
             print("  " + " ".join(cmd))
-            continue
 
-        log = os.path.join(C.state_dir(out_dir), f"{engine}.log")
-        if args.background:
-            argv = [a for a in sys.argv[1:] if a != "--background"]
-            proc = C.spawn_background_self(os.path.abspath(__file__), argv, log)
-            job = C.load_job(out_dir)
-            job["tasks"].append({"engine": engine, "pid": proc.pid, "started": C.stamp(),
-                                 "url": url, "log": log})
-            C.save_job(out_dir, job)
-            print(f"  后台已启动 (pid={proc.pid})，日志 {log}")
-            return 0
+    if args.dry_run:
+        return 0
 
-        print("  " + " ".join(cmd))
+    if args.background:
+        argv = [a for a in sys.argv[1:] if a != "--background"]
+        launch_log = os.path.join(C.state_dir(out_dir), "dl.log")
+        proc = C.spawn_background_self(os.path.abspath(__file__), argv, launch_log)
+        job = C.load_job(out_dir)
+        started = C.stamp()
+        for url, engine, _cmd in plans:
+            job["tasks"].append({
+                "engine": engine, "pid": proc.pid, "started": started, "url": url,
+                "log": os.path.join(C.state_dir(out_dir), LOG_NAMES.get(engine, engine + ".log")),
+            })
+        C.save_job(out_dir, job)
+        print(f"  后台已启动 (pid={proc.pid})，{len(plans)} 个链接，入口日志 {launch_log}")
+        return 0
+
+    overall = 0
+    for url, engine, cmd in plans:
+        log = os.path.join(C.state_dir(out_dir), LOG_NAMES.get(engine, engine + ".log"))
         rc = C.run_stream(cmd, log)
         if rc != 0:
             print(f"  退出码 {rc}，详见 {log}")
-    return rc
+            if overall == 0:
+                overall = rc
+    return overall
 
 
 if __name__ == "__main__":

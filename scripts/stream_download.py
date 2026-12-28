@@ -87,7 +87,7 @@ def main():
     ap.add_argument("--key-file", default=None, help="密钥文件")
     ap.add_argument("--header", action="append", help='自定义请求头 "Referer: ..."，可多次')
     ap.add_argument("--cookies", default=None, help="cookies.txt 路径")
-    ap.add_argument("--proxy", default=os.environ.get("XZ_PROXY"),
+    ap.add_argument("--proxy", default=C.default_proxy(),
                     help="HTTP 代理（写入 HTTPS_PROXY/HTTP_PROXY 供引擎使用）")
     ap.add_argument("--live-limit", default=None, help="直播录制时长 HH:MM:SS")
     ap.add_argument("--probe", action="store_true", help="只解析不下载")

@@ -28,17 +28,10 @@ from datetime import datetime
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = "_xz"          # 每个下载目录下的状态文件夹（job.json / aria2.log / session.txt）
 SESSION_LIMIT = "30"       # 无 peers 时最多干等 30 分钟的 BT 元数据/连接阶段
+sys.path.insert(0, HERE)
+import _dlcommon as C  # noqa: E402
 
-TRACKERS = ",".join([
-    "udp://tracker.opentrackr.org:1337/announce",
-    "udp://open.tracker.cl:1337/announce",
-    "udp://tracker.openbittorrent.com:6969/announce",
-    "udp://tracker.torrent.eu.org:451/announce",
-    "udp://exodus.desync.com:6969/announce",
-    "udp://open.demonii.com:1337/announce",
-    "udp://tracker.tiny-vps.com:6969/announce",
-    "udp://tracker.dler.org:6969/announce",
-])
+TRACKERS = ",".join(C.TRACKERS)
 
 
 # ------------------------------------------------------------------ aria2 查找
@@ -69,67 +62,21 @@ ARIA2_INSTALL_HINT = (
 
 
 # ------------------------------------------------------------------ 工具函数
-def state_path(out_dir):
-    d = os.path.join(out_dir, STATE_DIR)
-    os.makedirs(d, exist_ok=True)
-    return d
-
-
-def load_job(out_dir):
-    p = os.path.join(state_path(out_dir), "job.json")
-    if os.path.isfile(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            pass
-    return {"tasks": []}
-
-
-def save_job(out_dir, job):
-    p = os.path.join(state_path(out_dir), "job.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(job, f, ensure_ascii=False, indent=2)
+state_path = C.state_path
+load_job = C.load_job
+save_job = C.save_job
 
 
 def tail(path, n=400):
-    if not os.path.isfile(path):
-        return []
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read().splitlines()[-n:]
-    except OSError:
-        return []
+    return C.tail(path, n)
 
 
 def is_windows():
     return os.name == "nt"
 
 
-def pythonw_path():
-    if not is_windows():
-        return None
-    exe = sys.executable
-    pw = os.path.join(os.path.dirname(exe), "pythonw.exe")
-    return pw if os.path.isfile(pw) else None
-
-
-def spawn_detached(cmd, log_path):
-    """静默后台起进程：Windows 无控制台窗口，POSIX setsid。"""
-    log = open(log_path, "a", encoding="utf-8", buffering=1)
-    kwargs = dict(stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                  close_fds=True)
-    if is_windows():
-        flags = 0x00000008 | 0x00000200 | 0x00000400   # DETACHED | NEW_GROUP | NO_WINDOW
-        try:
-            kwargs["creationflags"] = flags
-        except Exception:  # noqa: BLE001
-            pass
-        proc = subprocess.Popen(cmd, **kwargs)
-    else:
-        kwargs["start_new_session"] = True
-        proc = subprocess.Popen(cmd, **kwargs)
-    return proc
+pythonw_path = C.pythonw_path
+spawn_detached = C.spawn_detached
 
 
 # ------------------------------------------------------------------ 搜索复用
@@ -268,7 +215,11 @@ def do_add(args):
 def do_search(args):
     ms = import_search()
     query = " ".join(args.query)
-    sources = [s.strip() for s in args.source.split(",") if s.strip()]
+    sources = [s.strip().lower() for s in args.source.split(",") if s.strip()]
+    bad = [s for s in sources if s not in ms.SOURCES]
+    if bad:
+        print(f"未知数据源: {', '.join(bad)}（可选: {', '.join(ms.SOURCES)}）")
+        return 2
     items = []
     if "tpb" in sources:
         items += ms.search_tpb(query, cat=ms.TPB_CATS.get(args.cat, 0))
@@ -282,6 +233,10 @@ def do_search(args):
         return 1
     top = ranked[: args.limit]
     ms.print_table(top)
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(top, f, ensure_ascii=False, indent=2)
+        print(f"\nJSON -> {args.json}")
     if not args.pick:
         print("\n加 --pick 序号(如 1,3) 直接开始下载；先看清单可加 --json out.json")
         return 0
@@ -365,13 +320,26 @@ def do_status(args):
 
 
 # ------------------------------------------------------------------ stop
+def _pid_is_aria2(pid):
+    """确认 PID 当前确实是 aria2c，避免 PID 复用后误杀无关进程。"""
+    try:
+        if is_windows():
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True).stdout
+            return "aria2c.exe" in out.lower()
+        with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="replace") as f:
+            return "aria2" in f.read().strip().lower()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def do_stop(args):
     out_dir = os.path.abspath(args.dir or os.path.join(os.getcwd(), "磁力下载"))
     job = load_job(out_dir)
     killed = 0
     for t in job.get("tasks", []):
         pid = t.get("pid")
-        if not pid:
+        if not pid or not _pid_is_aria2(pid):
             continue
         try:
             if is_windows():
@@ -384,12 +352,13 @@ def do_stop(args):
             pass
     # 兜底：按命令行特征清理本目录的 aria2c（wmic 已在新版 Windows 移除，用 CIM）
     if is_windows():
-        ps = ("Get-CimInstance Win32_Process -Filter \"Name='aria2c.exe'\" | "
-              "Where-Object { $_.CommandLine -like '*-"
-              f"{out_dir.replace(chr(39), '')}*' }} | "
+        ps = ("$d = $env:XZ_STOP_DIR; "
+              "Get-CimInstance Win32_Process -Filter \"Name='aria2c.exe'\" | "
+              "Where-Object { $_.CommandLine -like ('*' + $d + '*') } | "
               "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True,
+                       env=dict(os.environ, XZ_STOP_DIR=out_dir))
     print(f"已停止 {killed} 个记录任务（目录 {out_dir}）")
     return 0
 
@@ -402,7 +371,7 @@ def main():
     def common(p):
         p.add_argument("--dir", default=None, help="下载目录（默认 ./磁力下载）")
         p.add_argument("--limit-rate", default=None, help="限速，如 5M / 800K")
-        p.add_argument("--proxy", default=os.environ.get("XZ_PROXY"),
+        p.add_argument("--proxy", default=C.default_proxy(),
                        help="aria2 走代理，如 http://127.0.0.1:15715")
         p.add_argument("--metadata-only", action="store_true", help="只取 .torrent 元数据")
         p.add_argument("--select-file", default=None,
@@ -419,7 +388,8 @@ def main():
 
     p_search = sub.add_parser("search", help="搜索并（可选）直接下载")
     p_search.add_argument("query", nargs="+")
-    p_search.add_argument("--source", default="tpb,btdig")
+    p_search.add_argument("--source", default="tpb,btdig",
+                          help="数据源，逗号分隔: tpb,btdig,bitsearch")
     p_search.add_argument("--cat", default="all")
     p_search.add_argument("--pages", type=int, default=1)
     p_search.add_argument("--limit", type=int, default=15)

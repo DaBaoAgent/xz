@@ -85,7 +85,7 @@ def main():
     ap.add_argument("-d", "--dir", default=None, help="输出目录")
     ap.add_argument("--range", default=None, help="只抓前 N 个，如 1-50 或 1,3,5")
     ap.add_argument("--cookies", default=None, help="Netscape 格式 cookies.txt")
-    ap.add_argument("--proxy", default=os.environ.get("XZ_PROXY"), help="HTTP 代理")
+    ap.add_argument("--proxy", default=C.default_proxy(), help="HTTP 代理")
     ap.add_argument("--filter", default=None, help="gallery-dl --filter 表达式")
     ap.add_argument("--list", action="store_true", help="只列 URL，不下载")
     ap.add_argument("--simulate", action="store_true", help="模拟运行，打印目标路径")

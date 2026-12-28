@@ -94,7 +94,7 @@ def main():
     ap.add_argument("--danmaku-only", action="store_true", help="只要弹幕")
     ap.add_argument("--no-subtitle", action="store_true", help="不生成字幕")
     ap.add_argument("--auth", default=None, help="登录 Cookie（默认读 XZ_BILI_AUTH / ~/.xz/secrets.json）")
-    ap.add_argument("--proxy", default=None, help="代理，如 http://127.0.0.1:15715")
+    ap.add_argument("--proxy", default=C.default_proxy(), help="代理，默认按系统/环境变量探测")
     ap.add_argument("--background", action="store_true", help="后台静默运行")
     args, extra = ap.parse_known_args()
     args.extra = extra
