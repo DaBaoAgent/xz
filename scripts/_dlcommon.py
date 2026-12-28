@@ -10,9 +10,55 @@ import sys
 from datetime import datetime
 
 STATE = "_xz"
+DEFAULT_PROXY = "http://127.0.0.1:15715"
+# 磁力链默认追加的公共 tracker（aria2 自己也会走 DHT，这里只是提高握手成功率）
+TRACKERS = [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.tracker.cl:1337/announce",
+    "udp://tracker.openbittorrent.com:6969/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://tracker.tiny-vps.com:6969/announce",
+    "udp://tracker.dler.org:6969/announce",
+]
 
 
 # ------------------------------------------------------------------ 环境
+def normalize_proxy(value):
+    """保证代理带 scheme（http://）。空值返回 None。"""
+    v = (value or "").strip()
+    if not v:
+        return None
+    return v if "://" in v else f"http://{v}"
+
+
+def system_proxy():
+    """读 Windows 系统代理（HKCU Internet Settings），非 Windows 返回 None。"""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                             r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+        server, _ = winreg.QueryValueEx(key, "ProxyServer")
+        if enabled and server:
+            if "=" in server:  # http=host:port;https=host:port
+                parts = dict(p.split("=", 1) for p in server.split(";") if "=" in p)
+                server = parts.get("https") or parts.get("http") or ""
+            if server:
+                return normalize_proxy(server)
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def default_proxy():
+    """统一代理优先级：XZ_PROXY → YTDLP_PROXY/YT_PROXY(兼容别名) → 系统代理 → 本地兜底。"""
+    for key in ("XZ_PROXY", "YTDLP_PROXY", "YT_PROXY"):
+        v = normalize_proxy(os.environ.get(key))
+        if v:
+            return v
+    return system_proxy() or DEFAULT_PROXY
 def ensure_env():
     """把 winget/uv 装的工具目录补进 PATH（pythonw 启动时 PATH 可能不全）。"""
     extra = []
@@ -65,6 +111,9 @@ def state_dir(out_dir):
     return d
 
 
+state_path = state_dir
+
+
 def load_job(out_dir):
     p = os.path.join(state_dir(out_dir), "job.json")
     if os.path.isfile(p):
@@ -77,8 +126,19 @@ def load_job(out_dir):
 
 
 def save_job(out_dir, job):
-    with open(os.path.join(state_dir(out_dir), "job.json"), "w", encoding="utf-8") as f:
-        json.dump(job, f, ensure_ascii=False, indent=2)
+    """原子写 job.json：先写临时文件再 os.replace，避免并发/崩溃留下截断 JSON。"""
+    p = os.path.join(state_dir(out_dir), "job.json")
+    tmp = f"{p}.tmp.{os.getpid()}"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(job, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def stamp():
@@ -88,8 +148,11 @@ def stamp():
 def tail(path, n=60):
     if not os.path.isfile(path):
         return []
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()[-n:]
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()[-n:]
+    except OSError:
+        return []
 
 
 # ------------------------------------------------------------------ 执行
@@ -122,7 +185,7 @@ def run_stream(cmd, log_path, quiet=False, env=None):
     with open(log_path, "a", encoding="utf-8", errors="replace", buffering=1) as log:
         log.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(redact_cmd(cmd))}\n")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                env=env, bufsize=0)
+                                env=env)
         for raw in proc.stdout:
             line = _decode(raw).rstrip("\r\n") + "\n"
             log.write(line)
@@ -151,6 +214,9 @@ def pythonw():
         return None
     cand = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     return cand if os.path.isfile(cand) else None
+
+
+pythonw_path = pythonw
 
 
 def spawn_background_self(script_path, argv, log_path):

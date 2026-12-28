@@ -16,6 +16,7 @@
   - btdig https://btdig.com/search?q=<q>&p=<page>    HTML，无 seeders，有体积/发现时间
 """
 import argparse
+import base64
 import html
 import json
 import os
@@ -26,18 +27,14 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _dlcommon as C  # noqa: E402
+
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-# 磁力链默认追加的公共 tracker（aria2 自己也会走 DHT，这里只是提高握手成功率）
-TRACKERS = [
-    "udp://tracker.opentrackr.org:1337/announce",
-    "udp://open.tracker.cl:1337/announce",
-    "udp://tracker.openbittorrent.com:6969/announce",
-    "udp://tracker.torrent.eu.org:451/announce",
-    "udp://exodus.desync.com:6969/announce",
-    "udp://open.demonii.com:1337/announce",
-]
+TRACKERS = C.TRACKERS
+SOURCES = ("tpb", "btdig", "bitsearch")
 
 TPB_CATS = {
     "all": 0, "audio": 100, "music": 101, "movies": 201, "hdmovies": 207,
@@ -45,24 +42,20 @@ TPB_CATS = {
     "books": 601,
 }
 
+system_proxy = C.system_proxy  # 兼容旧调用
 
-def system_proxy():
-    """读 Windows 系统代理（HKCU Internet Settings），非 Windows 返回 None。"""
-    try:
-        import winreg
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                             r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
-        enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
-        server, _ = winreg.QueryValueEx(key, "ProxyServer")
-        if enabled and server:
-            if "=" in server:  # http=host:port;https=host:port
-                parts = dict(p.split("=", 1) for p in server.split(";") if "=" in p)
-                server = parts.get("https") or parts.get("http") or ""
-            if server:
-                return server if server.startswith("http") else f"http://{server}"
-    except Exception:  # noqa: BLE001
-        return None
-    return None
+
+def normalize_infohash(ih):
+    """把 40 位十六进制或 32 位 base32 infohash 统一成小写十六进制。"""
+    ih = (ih or "").strip().lower()
+    if len(ih) == 40 and re.fullmatch(r"[0-9a-f]{40}", ih):
+        return ih
+    if len(ih) == 32:
+        try:
+            return base64.b32decode(ih.upper()).hex()
+        except Exception:  # noqa: BLE001
+            return ""
+    return ""
 
 
 def _open(url, proxy, timeout):
@@ -115,7 +108,7 @@ def http_get(url, proxy=None, timeout=30, retries=3, quiet=False):
 
 
 def build_magnet(info_hash, name, extra_trackers=True):
-    ih = info_hash.strip().lower()
+    ih = normalize_infohash(info_hash) or info_hash.strip().lower()
     dn = urllib.parse.quote(name or "download")
     url = f"magnet:?xt=urn:btih:{ih}&dn={dn}"
     if extra_trackers:
@@ -135,19 +128,20 @@ def search_tpb(query, cat=0, proxy=None, quiet=False):
         return []
     out = []
     for r in rows:
-        ih = (r.get("info_hash") or "").strip()
+        ih = normalize_infohash(r.get("info_hash") or "")
         name = (r.get("name") or "").strip()
-        if not ih or len(ih) != 40 or ih.lower() == "0" * 40:
+        if not ih or ih == "0" * 40:
             continue  # "No results returned" 占位
         out.append({
             "source": "tpb",
             "name": html.unescape(name),
-            "infohash": ih.lower(),
+            "infohash": ih,
             "seeders": int(r.get("seeders") or 0),
             "leechers": int(r.get("leechers") or 0),
             "size": int(r.get("size") or 0),
             "files": int(r.get("num_files") or 0),
             "added": int(r.get("added") or 0),
+            "added_text": "",
             "category": r.get("category", ""),
             "magnet": build_magnet(ih, name),
         })
@@ -183,10 +177,10 @@ def search_btdig(query, pages=1, proxy=None, quiet=False, delay=6.0):
             m_files = re.search(r'class="torrent_files"[^>]*>(.*?)</span>', ch, re.S)
             if not (m_hash or m_mag):
                 continue
-            ih = m_hash.group(1).lower() if m_hash else ""
+            ih = normalize_infohash(m_hash.group(1) if m_hash else "")
             if not ih and m_mag:
                 mm = re.search(r"btih:([0-9a-zA-Z]{32,40})", m_mag.group(1))
-                ih = mm.group(1).lower() if mm else ""
+                ih = normalize_infohash(mm.group(1)) if mm else ""
             if not ih:
                 continue
             name = _strip(m_name.group(1)) if m_name else ""
@@ -199,6 +193,7 @@ def search_btdig(query, pages=1, proxy=None, quiet=False, delay=6.0):
                 "leechers": None,
                 "size": _parse_size(_strip(m_size.group(1))) if m_size else 0,
                 "files": int(_strip(m_files.group(1)) or 0) if m_files and _strip(m_files.group(1)).isdigit() else 0,
+                "added": 0,
                 "added_text": _strip(m_age.group(1)) if m_age else "",
                 "category": "",
                 "magnet": magnet,
@@ -241,6 +236,7 @@ def search_bitsearch(query, page=1, proxy=None, quiet=False):
             "leechers": int(m_leech.group(1)) if m_leech else None,
             "size": _parse_size(_strip(m_size.group(1))) if m_size else 0,
             "files": 0,
+            "added": 0,
             "added_text": _strip(m_date.group(1)) if m_date else "",
             "category": "",
             "magnet": build_magnet(ih, name),
@@ -268,24 +264,57 @@ def human_size(n):
         n /= 1024.0
 
 
+ITEM_FIELDS = ("source", "name", "infohash", "seeders", "leechers", "size",
+               "files", "added", "added_text", "category", "magnet")
+
+
+def _normalize_item(it):
+    """统一各数据源字段集合，避免 merge/sort 时 KeyError 或类型混用。"""
+    d = {
+        "source": it.get("source") or "",
+        "name": it.get("name") or "",
+        "infohash": normalize_infohash(it.get("infohash")),
+        "seeders": it.get("seeders"),
+        "leechers": it.get("leechers"),
+        "size": int(it.get("size") or 0),
+        "files": int(it.get("files") or 0),
+        "added": int(it.get("added") or 0),
+        "added_text": it.get("added_text") or "",
+        "category": it.get("category") or "",
+        "magnet": it.get("magnet") or "",
+    }
+    if d["seeders"] is not None:
+        d["seeders"] = int(d["seeders"])
+    if d["leechers"] is not None:
+        d["leechers"] = int(d["leechers"])
+    return d
+
+
 def merge_and_rank(items, min_seeders=0, sort="seeders"):
-    seen, merged = set(), []
-    for it in items:
-        if it["infohash"] in seen:
-            # 同一种子跨源命中：保留 seeders 更可信的那条（TPB 有种子数）
-            for i, old in enumerate(merged):
-                if old["infohash"] == it["infohash"] and old["source"] == "btdig" and it["source"] == "tpb":
-                    merged[i] = it
-                    break
+    seen, merged = {}, []
+    for raw in items:
+        it = _normalize_item(raw)
+        if not it["infohash"]:
+            continue
+        old = seen.get(it["infohash"])
+        if old is not None:
+            # 同一种子跨源命中：补齐缺失字段，seeders 以有数据（TPB/bitsearch）的来源为准
+            for k in ITEM_FIELDS:
+                if not old.get(k) and it.get(k):
+                    old[k] = it[k]
+            if old["seeders"] is None and it["seeders"] is not None:
+                old["seeders"] = it["seeders"]
+                old["leechers"] = it["leechers"]
+                old["source"] = it["source"]
             continue
         if it["seeders"] is not None and it["seeders"] < min_seeders:
             continue
-        seen.add(it["infohash"])
+        seen[it["infohash"]] = it
         merged.append(it)
     if sort == "size":
         merged.sort(key=lambda x: x["size"], reverse=True)
     elif sort == "date":
-        merged.sort(key=lambda x: (x["added"] if "added" in x else 0), reverse=True)
+        merged.sort(key=lambda x: x["added"] or 0, reverse=True)
     else:
         merged.sort(key=lambda x: (x["seeders"] if x["seeders"] is not None else -1, x["size"]), reverse=True)
     return merged
@@ -303,13 +332,14 @@ def print_table(items):
 def main():
     ap = argparse.ArgumentParser(description="btdig + TPB 磁力聚合搜索")
     ap.add_argument("query", nargs="+", help="搜索关键词（多个词会拼成一个查询）")
-    ap.add_argument("--source", default="tpb,btdig", help="数据源，逗号分隔: tpb,btdig（默认两者）")
+    ap.add_argument("--source", default="tpb,btdig",
+                    help="数据源，逗号分隔: tpb,btdig,bitsearch（默认 tpb,btdig）")
     ap.add_argument("--cat", default="all", help=f"TPB 分类: {','.join(TPB_CATS)}")
     ap.add_argument("--pages", type=int, default=1, help="btdig 抓取页数（默认 1，每页约 10 条）")
     ap.add_argument("--limit", type=int, default=20, help="输出条数上限（默认 20）")
     ap.add_argument("--min-seeders", type=int, default=0, help="过滤 TPB 做种数下限")
     ap.add_argument("--sort", choices=["seeders", "size", "date"], default="seeders")
-    ap.add_argument("--proxy", default=os.environ.get("XZ_PROXY"), help="如 http://127.0.0.1:15715")
+    ap.add_argument("--proxy", default=C.default_proxy(), help="如 http://127.0.0.1:15715")
     ap.add_argument("--json", help="把结果写入 JSON（含完整 magnet）")
     ap.add_argument("--pick", help="从结果里挑序号（1 起，逗号分隔）写成磁链表")
     ap.add_argument("--emit", help="配合 --pick 使用，输出纯磁力链文件路径")
@@ -318,6 +348,9 @@ def main():
 
     query = " ".join(args.query).strip()
     sources = [s.strip().lower() for s in args.source.split(",") if s.strip()]
+    bad = [s for s in sources if s not in SOURCES]
+    if bad:
+        ap.error(f"未知数据源: {', '.join(bad)}（可选: {', '.join(SOURCES)}）")
     cat = TPB_CATS.get(str(args.cat).lower(), 0) if not str(args.cat).isdigit() else int(args.cat)
 
     items = []
