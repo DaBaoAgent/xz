@@ -118,7 +118,7 @@ def main():
         print(f"日志: {log}")
         return 0
 
-    print("执行: " + " ".join(cmd))
+    print("执行: " + " ".join(C.redact_cmd(cmd)))
     return C.run_stream(cmd, log)
 
 

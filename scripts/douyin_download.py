@@ -38,8 +38,11 @@ def resolve_video_id(link):
     """短链/分享页/纯ID → 视频ID"""
     if re.fullmatch(r"\d{15,25}", link):
         return link
-    r = subprocess.run(["curl", "-sI", "-o", "NUL", "-w", "%{redirect_url}", link],
-                       capture_output=True, text=True, timeout=30)
+    try:
+        r = subprocess.run(["curl", "-sI", "-o", "NUL", "-w", "%{redirect_url}", link],
+                           capture_output=True, text=True, timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
     m = re.search(r"/(?:video|note)/(\d+)", r.stdout)
     return m.group(1) if m else None
 
@@ -78,8 +81,14 @@ def curl_download(url, out, ttwid=None, timeout=240):
     if ttwid:
         args += ["-H", f"Cookie: ttwid={ttwid}"]
     args.append(url)
-    subprocess.run(args, timeout=timeout + 20)
-    return os.path.getsize(out) if os.path.exists(out) else 0
+    try:
+        subprocess.run(args, timeout=timeout + 20)
+    except (subprocess.TimeoutExpired, OSError):
+        return 0
+    try:
+        return os.path.getsize(out) if os.path.exists(out) else 0
+    except OSError:
+        return 0
 
 
 def download_one(link, out_dir, ttwid=None):
@@ -94,7 +103,7 @@ def download_one(link, out_dir, ttwid=None):
     if not item:
         return None, "SSR数据提取失败（ttwid可能过期，重试）"
     desc = sanitize(item.get("desc", ""))
-    author = item.get("author", {}).get("nickname", "")
+    author = sanitize(item.get("author", {}).get("nickname", ""), 30)
     uri = item["video"]["play_addr"]["uri"]
     cover_urls = item["video"].get("cover", {}).get("url_list", [])
     duration = item["video"].get("duration", 0) / 1000
@@ -132,7 +141,10 @@ def main():
     print("ttwid:", "OK" if ttwid else "FAIL")
     ok = fail = 0
     for link in sys.argv[2:]:
-        res, err = download_one(link, out_dir, ttwid)
+        try:
+            res, err = download_one(link, out_dir, ttwid)
+        except Exception as exc:  # noqa: BLE001
+            res, err = None, f"异常: {exc}"
         if err:
             fail += 1
             print(f"[FAIL] {link}\n       {err}")

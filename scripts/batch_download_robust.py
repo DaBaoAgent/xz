@@ -68,7 +68,10 @@ def max_height(url):
         r = run(cmd, timeout=120)
     except Exception:
         return None
-    heights = [int(m) for m in re.findall(r"(\d{3,4})p\b", r.stdout)]
+    if r.returncode != 0:
+        return None
+    # yt-dlp 格式表分辨率列是 1920x1080，不是 1080p；取 WxH 的高
+    heights = [int(h) for w, h in re.findall(r"\b(\d{3,4})x(\d{3,4})\b", r.stdout)]
     return max(heights) if heights else None
 
 def run(cmd, timeout=None):
